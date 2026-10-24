@@ -37,7 +37,7 @@ POST /api/checkout
 
 ## Vercel deployment
 
-This is a standard Next.js App Router project and can be imported into Vercel without a custom server. Add the same environment variables in the Vercel project settings, set `NEXT_PUBLIC_APP_URL` to the deployed HTTPS URL, and configure the Stripe webhook endpoint as:
+This is a standard Next.js App Router project and can be imported into Vercel without a custom server. Set the Vercel project's **Root Directory** to `website`, then add the same environment variables in the Vercel project settings, set `NEXT_PUBLIC_APP_URL` to the deployed HTTPS URL, and configure the Stripe webhook endpoint as:
 
 ```text
 https://your-domain.example/api/stripe/webhook

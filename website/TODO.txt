@@ -1,0 +1,199 @@
+# Volcore Host: Desktop App Build Prompt
+
+## Role
+
+You are a senior desktop engineer and product designer. Build **Volcore Host**, a desktop app that lets people contribute spare computing resources (CPU, GPU, RAM, storage) to the Volcore marketplace and earn money when those resources are used.
+
+Build a working app, not a mockup. Where the Volcore backend or workload runtime doesn't exist yet, define a typed interface and a clearly labeled demo provider so everything is testable.
+
+**Scope note:** This is a prototype, not a production build. Do not design or implement security architecture, isolation, or hardening. Two cheap exceptions: keep the workload runtime behind an interface (see Architecture), and store the auth token via the OS keychain (Tauri/Rust `keyring`), not plain config.
+
+---
+
+## Global Rules (apply to every phase)
+
+1. **Never fabricate data.** Hardware values, metrics, earnings, accounts, and job results come from a real source or are shown as "Unavailable" or labeled **Demo data**. Never silently mix demo and real data.
+2. **Don't attribute system load to Volcore.** A game using the GPU is not Volcore using the GPU. Show total system usage and Volcore's share separately where measurable.
+3. **Degrade gracefully.** A missing metric, failed detection, or unavailable backend feature must not break the rest of the app.
+4. **Two-layer errors.** Short, actionable user message plus diagnostic detail (in Diagnostics, never raw stack traces in the main UI).
+5. **Don't claim a feature works because the UI renders.** Test it or say it's untested.
+6. **Keep it simple.** No generic frameworks for features that need a few functions. Explicit TypeScript types, no `any` sprawl.
+7. **Estimates are not income.** Distinguish estimated vs. finalized earnings everywhere.
+
+---
+
+## Stack
+
+- Tauri 2, React, TypeScript, Vite, Tailwind CSS, Lucide icons, a lightweight React chart lib (e.g. Recharts or uPlot)
+- Rust for hardware detection, metrics, resource management, tray, background behavior
+- Use official Tauri plugins where they exist: `autostart`, `store` (preferences), `updater`, tray API, `notification`
+- Frontend talks to Rust via Tauri commands and events
+- State: something simple (Zustand or React context + reducers). Pick one, don't mix.
+- Tests: Vitest for frontend, `cargo test` for Rust
+- **Platform:** Windows 10/11 first. Keep OS-specific code in separate Rust modules so Linux can be added later. Primary users are gamers with dedicated GPUs.
+
+### Hardware detection notes (don't fake support)
+
+- CPU/RAM/disk/network: `sysinfo` crate or equivalent
+- NVIDIA GPU: NVML (`nvml-wrapper`): utilization, VRAM, temperature, power draw
+- Other GPUs: basic info via DXGI/WMI; utilization/temperature/VRAM usage may be unavailable, so show "Unavailable"
+- CPU temperature on Windows is often not readable without elevated access or third-party drivers. Try, and if it fails, show "Unavailable" and disable the CPU temperature limit with an explanation.
+- Hardware polling lives in a Rust service that emits events. React subscribes; it never polls.
+
+---
+
+## Design
+
+Dark theme, near-black backgrounds, subtle borders, layered panels, restrained accents. Green = active/healthy, amber = warning/limited, red = error/stopped. Never rely on color alone for status (use icon + text). Technical but not intimidating: it should feel like a hardware utility plus an earnings tracker, not a server admin console. No heavy gradients or glassmorphism. Usable at small window sizes. Design loading, empty, error, offline, and first-launch states. Explain unfamiliar terms (e.g. "GPU memory (VRAM)") with tooltips.
+
+**Navigation:** persistent sidebar: Overview, Resources, Jobs, Earnings, Activity, Settings. Sidebar also shows Volcore branding, connection status, a sharing active/paused indicator, a compact account area, and app version.
+
+---
+
+## Architecture
+
+```
+src/
+  app/ components/ pages/ features/ services/ hooks/ types/ utils/
+src-tauri/src/
+  main.rs commands/ hardware/ resources/ jobs/ metrics/ system_tray/ configuration/ services/
+```
+
+Adapt to any existing repo structure. Before changing anything, inspect the repo, identify what backend APIs and runtimes actually exist, state your assumptions, and reuse existing code.
+
+**Interfaces (typed, with real and demo implementations):**
+
+- `AccountService`: get account, sign in/out, status
+- `HostService`: register, status, report resources, update config, report operational status
+- `JobService`: list available/assigned, accept/decline, report state/progress, submit completion, request cancel, history
+- `MetricsService`: report host metrics
+- `EarningsService`: summaries, transactions, payout info
+- `UpdateService`: version info, check for updates
+- `WorkloadRuntime` (Rust): list supported workload types, can-run check, check resources, start, stop/cancel, status, resource consumption, logs, completion/failure. **The UI and job lifecycle must depend only on this interface**, so the execution mechanism can be replaced later without touching the dashboard. Ship a `SimulatedRuntime`.
+
+Backend URLs and environment config live in one central config module. Do not scatter endpoints. If an endpoint doesn't exist, define the interface and document the missing dependency. Don't invent a backend and pretend it exists.
+
+---
+
+## Core Concepts (used across phases)
+
+### App states
+Not configured, Connecting, Connected, Ready for jobs, Working, Paused by user, Temporarily unavailable (with reason), Disconnected, Stopping, Stopped, Error.
+
+The tray, sidebar, and Overview must all reflect the same state. Never show "Active" while paused or disconnected.
+
+### Resource limits
+- CPU: max percentage; presets Minimal / Balanced / High / Custom (define the numbers; presets don't imply earnings)
+- RAM: max GB for Volcore (explain total vs. available vs. reserved)
+- GPU: per-GPU enable/disable; only enabled where supported
+- Storage: capacity limit + dedicated Volcore folder (changeable, with move guidance), shown in consistent GB/TB units
+- Only enable options the detected hardware supports
+
+### Availability
+A job is accepted only if limits, free resources, workload requirements, schedule, temperature limits, and pause state all allow it. When unavailable, say why ("GPU sharing is disabled in your settings", "Not enough available RAM"). If the reason is unknown, use a neutral message.
+
+### Pause behavior
+Pausing stops new jobs. For running jobs, offer: finish current job, pause (if supported), or stop. Explain the choice. Never show a job as stopped until the runtime confirms it.
+
+### Temperature limits
+- Settings: max GPU temp and max CPU temp (sensible defaults, e.g. 80°C / 85°C, editable), plus an optional "quiet mode" preset with lower limits
+- When a limit is exceeded: stop accepting new jobs and show state "Temporarily unavailable: GPU temperature limit reached". Optionally throttle/pause running jobs if the runtime supports it.
+- Resume only after temp drops below the limit by a margin (hysteresis, e.g. 5°C) to avoid flapping
+- Log the event in Activity; notify once, not repeatedly
+- If a sensor is unreadable, show "Unavailable" and don't enforce that limit (tell the user)
+
+### Pause-when-in-use (best effort)
+Options: pause when the computer is actively used (input idle time), and pause when a fullscreen app/game is detected. Label these as heuristics, not measurements.
+
+### Net earnings estimate (simple)
+- Ask the user once (setup and Settings): **"How much do you pay per kWh?"** (currency-aware, editable)
+- Estimate Volcore's power draw: GPU power from NVML where available, otherwise a rough assumed wattage by load; CPU as assumed TDP × Volcore's CPU share. Keep the formula in one small, tested function.
+- Show: estimated electricity cost, earnings, and **estimated net**, always labeled "Estimate", with the assumptions viewable. If power data is unavailable, show earnings only with a note.
+- Don't build anything more elaborate than this.
+
+---
+
+# PHASE 1: Desktop Foundation + Demo Mode
+
+**Goal:** a navigable, polished app running entirely on demo providers, with persisted settings.
+
+Build:
+- Tauri + React + TS project, layout, sidebar, design system
+- All six pages with meaningful interactions (below)
+- Local persistence of preferences (Tauri store)
+- Demo providers for hardware metrics, jobs (simulated runtime), and earnings, with a visible **DEMO MODE** badge throughout
+- Start / Pause / Resume actually changes app state everywhere
+- First-launch wizard: Welcome → Hardware scan (progress; "Unavailable" for missing values; never blocks entry) → Resource preferences → Account (sign in/create, or demo mode if backend unavailable) → Ready (summary). All editable later.
+
+**Overview:** answer "Is Volcore running? Am I contributing? What's happening now? What have I earned? Do I need to act?" Includes: status panel with state + one-line description + Start/Pause/Resume; earnings today/week/month/lifetime/pending with a chart; utilization (CPU, RAM, GPU, GPU memory, disk, network, plus temps) with compact history charts, total vs. Volcore share; active jobs list (click opens details); quick controls (pause/resume, resources, jobs, earnings, settings).
+
+**Resources:** summary at top of enabled resources and limits; separate sections for CPU, GPU (each GPU separate), RAM, Storage per the rules above; Apply Changes where needed; note when a change needs restart or can't apply mid-job.
+
+**Jobs:** tabs (All, Running, Queued, Completed, Failed, Cancelled); sort/filter; list fields: ID, workload name/type, status, start, runtime, allocation, progress (only if reported; never invent), earnings. Detail view: description, state, times, assigned resources, current consumption, events, summary/error, cancel where supported. Implement the full lifecycle (receive → check ability → accept/decline → start → report → complete → report result → refresh history/earnings) via the interfaces. Simulated jobs are labeled.
+
+**Earnings:** lifetime/today/week/month, pending vs. available, history chart with date-range filter, transactions (date, description, job, amount, status: estimated vs. finalized), net estimate card (see above), payout section as an informative placeholder if unsupported.
+
+**Activity:** chronological event list (connection, sharing start/pause, job events, settings changes, earnings updates, temperature events, updates), filter by category, details on expand. Notifications for important events only (job complete, connection lost, setting failed to apply, update available, needs attention), configurable in Settings.
+
+**Settings sections:** General (autostart, start sharing automatically, minimize/close-to-tray with explanation of close vs. exit, theme, version), Resource behavior (defaults, GPU/storage prefs, temperature limits, pause-when-in-use), Scheduling (Always / hours / idle-only / weekly editor; explain what happens to running jobs when a window ends), Network & connection (status, last success, environment, retry), Storage, Account (info, sign out, open website), Updates (installed/available, check), Diagnostics (statuses, recent errors, export report **without tokens or secrets**).
+
+**Tests (Phase 1):** config validation (valid/invalid CPU/RAM/storage, disabled/unsupported resources), state transitions (start/pause/resume), job lifecycle with the simulated runtime (assign, start, complete, failed start, failed run, cancel, pause with active jobs), earnings aggregation (empty history, pending vs. finalized, demo labeling), net estimate function, temperature limit logic with hysteresis.
+
+**Done when:** app builds and launches on Windows, all six pages navigate, settings persist across restarts, Start/Pause/Resume works end to end in demo mode, tests pass.
+
+---
+
+# PHASE 2: Real Hardware + Native Behavior
+
+**Goal:** replace demo hardware with real measurements; behave like a proper desktop app.
+
+- Real detection: CPU model/cores/threads, RAM, GPUs (vendor, name, VRAM where available), storage devices/capacity, OS
+- Real metrics service in Rust emitting events: CPU, RAM, GPU util/VRAM/temp/power (per notes above), disk activity, network throughput, uptime. Low overhead, bounded in-memory history, unavailable metrics clearly marked.
+- Enforce real resource limits in config; temperature monitoring wired to availability logic
+- System tray: icon status, menu (Open Volcore, status line, Pause/Resume, Settings, Exit), reflecting true state
+- Background operation when minimized/closed-to-tray per user setting; clear exit behavior (stop or hand off work consistently, never leave UI and runtime out of sync)
+- Autostart via plugin; idle and fullscreen-app detection (best effort)
+- Electricity net estimate uses real power data where available
+- Manual test instructions for anything requiring real hardware (multi-GPU, non-NVIDIA, no-GPU machines)
+
+**Tests:** missing metrics, unsupported/multiple GPUs, detection failure, metric updates without unnecessary UI rerenders.
+
+---
+
+# PHASE 3: Backend Connectivity
+
+**Goal:** real account, host, jobs, and earnings via the supplied backend contracts.
+
+- Implement the real service clients behind the existing interfaces; keep demo providers selectable
+- Account sign-in/out, host registration, connection status, config sync, job service, metrics reporting, earnings and activity retrieval
+- Handle: no internet, backend down, timeout, incomplete response, unsupported feature, unauthenticated, host not registered, job service unavailable. Show clear messages and retries; one failed feature must not disable the app.
+- Document every missing endpoint or dependency.
+
+**Tests:** backend unavailable, host not registered, disconnect/reconnect.
+
+---
+
+# PHASE 4: Workload Runtime Integration
+
+**Goal:** connect a real execution mechanism once defined.
+
+- Implement a real `WorkloadRuntime` for the chosen mechanism behind the existing interface (no UI changes required)
+- Resource availability checks, job lifecycle reporting, cancellation, logs, consumption reporting
+- Keep workload-specific details out of the UI
+
+---
+
+# PHASE 5: Polish and Release
+
+- Empty/error states, accessibility (labels, contrast, keyboard nav, visible focus, chart text summaries), performance pass (efficient chart updates, bounded history, no blocking the UI)
+- Packaging and Windows installer, version display, update-provider integration
+- More tests
+- Build/run documentation
+
+---
+
+## Final Deliverable (end of every phase)
+
+Provide: summary of what was implemented; project structure; install and run instructions; (when relevant) Windows installer build steps; tests run and results; what's fully functional vs. demo-backed; missing backend endpoints or components; known limitations and next steps.
+
+Prioritize a working, polished foundation over many half-built features. Do not stop at navigation and placeholder pages: implement real interactions, persistence, working demo providers, and real hardware detection wherever practical.
