@@ -4,3 +4,7 @@ website/tsconfig.tsbuildinfo
 website/.env
 website/.env.local
 website/.env.*.local
+desktop/node_modules/
+desktop/dist/
+desktop/src-tauri/target/
+desktop/*.tsbuildinfo

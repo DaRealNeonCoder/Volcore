@@ -7,7 +7,6 @@ You are a senior desktop engineer and product designer. Build **Volcore Host**, 
 Build a working app, not a mockup. Where the Volcore backend or workload runtime doesn't exist yet, define a typed interface and a clearly labeled demo provider so everything is testable.
 
 **Scope note:** This is a prototype, not a production build. Do not design or implement security architecture, isolation, or hardening. Two cheap exceptions: keep the workload runtime behind an interface (see Architecture), and store the auth token via the OS keychain (Tauri/Rust `keyring`), not plain config.
-
 ---
 
 ## Global Rules (apply to every phase)
