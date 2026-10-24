@@ -1,0 +1,397 @@
+# Volcore — Full-Stack Website Build
+
+## 1. Objective
+
+Act as a senior full-stack engineer and product designer. Build **Volcore**, a modern marketplace where people can buy and sell computing power, including GPUs, CPUs, and eventually complete machines.
+
+I will provide a reference image for the visual design. Use it as the primary inspiration for the entire website, including colors, typography, spacing, layout, and component styling.
+
+Build the website from scratch, including the majority of the UI, navigation, database foundation, authentication, and core interactions.
+
+**The goal is a polished, functional website skeleton, not a fully operational compute marketplace.**
+
+Actual workload execution, hardware hosting, payments, and the desktop application will come later. Build the UI and foundations needed to integrate these features in the future, but don't attempt to implement the infrastructure now.
+
+Before making changes, inspect the existing project if one exists. Preserve working configuration and avoid unnecessary rewrites.
+
+## 2. Product Vision
+
+Volcore connects people with spare computing resources to customers who need affordable compute.
+
+Potential use cases include:
+- AI inference and model training.
+- Machine learning.
+- 3D rendering.
+- Scientific computing and simulations.
+- Software development.
+- General-purpose compute workloads.
+
+The long-term vision is a distributed computing marketplace supported by a desktop application for hardware providers and developer APIs for customers.
+
+The product should make finding, comparing, and eventually renting computing resources straightforward.
+
+Prioritize speed, transparent pricing, reliability information, and a good user experience for both beginners and experienced developers.
+
+## 3. Technology Stack
+
+Use:
+
+- Next.js App Router and React.
+- TypeScript.
+- Tailwind CSS.
+- shadcn/ui where appropriate.
+- Lucide icons.
+- Neon Serverless PostgreSQL.
+- Drizzle ORM and Drizzle Kit.
+- Better Auth with Google OAuth.
+- Zod for appropriate input validation.
+
+Use current stable, compatible package versions.
+
+Prefer Server Components by default and Client Components only when interactivity requires them. Keep the architecture straightforward and avoid unnecessary dependencies, abstractions, or state-management libraries.
+
+Use server-side database access. Never expose credentials or sensitive data to the browser.
+
+The project should be suitable for deployment on Vercel.
+
+## 4. Design Direction
+
+Follow the supplied reference image closely while adapting it to a computing marketplace.
+
+The overall design should feel sleek, modern, technical, and trustworthy, like a polished developer platform or infrastructure startup.
+
+Maintain a consistent design system across the entire website:
+- Typography and spacing.
+- Colors and backgrounds.
+- Buttons and form controls.
+- Cards, tables, and borders.
+- Navigation and icons.
+- Hover, focus, and responsive states.
+
+Avoid generic AI-generated landing pages, excessive gradients, unnecessary animations, and decorative elements that distract from the product.
+
+The marketplace should prioritize information density and usability. The marketing pages can use more whitespace.
+
+Make everything responsive across desktop, tablet, and mobile.
+
+## 5. Pages and Navigation
+
+Build the following pages. Reuse components and layouts where appropriate.
+
+### Public pages
+
+- `/` — Homepage introducing Volcore, featuring marketplace previews, supported use cases, and calls to action.
+- `/marketplace` — Main searchable compute marketplace.
+- `/marketplace/gpu` — GPU listings.
+- `/marketplace/cpu` — CPU listings.
+- `/marketplace/machines/[id]` — Machine details and pricing estimates.
+- `/how-it-works` — Explain how buying and supplying compute will work.
+- `/earn` — Landing page for prospective hardware providers.
+- `/developers` — Introduce the planned developer platform and API.
+- `/docs` — Documentation landing page.
+- `/pricing` — Explain the intended pricing model.
+- `/about` — About Volcore.
+- `/security` — Security principles and future infrastructure considerations.
+
+### Authentication
+
+- `/login` — Google sign-in.
+
+Use Better Auth's required API routes and callback handling rather than inventing a separate authentication flow.
+
+### Authenticated pages
+
+- `/dashboard` — Account overview.
+- `/dashboard/compute` — Workloads and compute resources.
+- `/dashboard/favorites` — Saved machines.
+- `/dashboard/billing` — Billing interface.
+- `/dashboard/usage` — Usage interface.
+- `/dashboard/settings` — Account settings.
+
+### Provider pages
+
+- `/provider` — Provider overview.
+- `/provider/devices` — Device management UI.
+- `/provider/earnings` — Earnings dashboard UI.
+- `/provider/settings` — Provider preferences.
+
+Create a consistent global navbar, account menu, footer, and authenticated navigation where appropriate. Keep navigation simple and make the marketplace the primary destination.
+
+## 6. Homepage
+
+The homepage should immediately communicate what Volcore does.
+
+Include:
+- A strong headline and short explanation.
+- Primary CTA: explore the marketplace.
+- Secondary CTA: earn with your hardware.
+- A preview of marketplace listings.
+- Supported workload categories.
+- A concise explanation of how the platform works.
+- The intended benefits of Volcore.
+- A provider-focused CTA.
+- A footer linking to the main sections.
+
+Show the actual product interface where possible rather than relying entirely on decorative graphics.
+
+Do not invent company traction, customer testimonials, partnerships, or performance claims.
+
+## 7. Marketplace
+
+The marketplace is the most important part of the website. Spend the most design and implementation effort here.
+
+Create a polished interface for browsing and comparing compute listings.
+
+### Search and filters
+
+Support:
+- GPU or CPU category.
+- GPU model and manufacturer.
+- VRAM.
+- CPU model and core count.
+- System RAM.
+- Storage.
+- Price range.
+- Region.
+- Availability.
+- Workload category.
+
+Implement functional search, filtering, and sorting against the available dataset. Sorting should include price and relevant hardware specifications.
+
+Reflect search and filter state in URL query parameters where practical.
+
+Use pagination or another bounded-results approach. Do not load an unlimited number of listings into the browser.
+
+### Listings
+
+Display relevant specifications, hourly price, region, and availability in clean cards or rows.
+
+Make important information easy to compare at a glance.
+
+Use a small, deterministic set of fictional demonstration listings until real inventory exists. Clearly distinguish these from real available machines.
+
+### Machine details
+
+Each listing should have a details page showing its specifications, hourly price, and an estimated cost for a selected duration.
+
+Calculate estimates using the displayed price and appropriate monetary arithmetic.
+
+Include a primary deployment or rental action, but clearly explain that actual deployment is not yet available.
+
+Provide helpful empty states, including an action to clear filters when no results match.
+
+GPU and CPU pages should use the same shared marketplace foundations while prioritizing category-specific information.
+
+## 8. Authentication and Accounts
+
+Implement Better Auth with Google OAuth and PostgreSQL-backed authentication using Drizzle.
+
+Authentication must work when valid credentials are configured.
+
+Include:
+- Google sign-in.
+- Sign-out.
+- Session handling.
+- Protected authenticated routes.
+- Appropriate post-login redirects.
+- Loading and error states.
+
+If credentials are missing, public pages should still render, and the login page should explain the configuration issue rather than pretending authentication succeeded.
+
+The authenticated dashboard should provide a useful overview of the user's account, saved machines, and links to compute and settings.
+
+Implement basic account settings using the authenticated user's actual data.
+
+All account-specific data access must be authorized server-side. Never trust user IDs supplied by the client.
+
+## 9. Favorites
+
+Implement favorites as a genuinely working feature.
+
+Users should be able to:
+- Save a machine from its listing or details page.
+- View their saved machines.
+- Remove saved machines.
+- Retain favorites across sessions.
+
+Persist favorites in PostgreSQL, associated with the authenticated user.
+
+Prevent duplicate favorites with a database constraint. Validate mutations and enforce ownership server-side.
+
+Show a useful empty state when the user has not saved any machines.
+
+## 10. Dashboard and Provider UI
+
+Build the UI foundations for the buyer and provider experiences, but don't simulate functionality that doesn't exist.
+
+### Buyer dashboard
+
+Include overview sections for compute resources, workloads, saved machines, usage, and billing.
+
+Use honest empty or unavailable states until actual workload and billing data exist.
+
+### Provider dashboard
+
+Create a polished provider interface with sections for:
+- Devices and hardware status.
+- Earnings and utilization.
+- Provider preferences.
+- Future hosting setup.
+
+The provider experience should explain the intended product without promising specific earnings.
+
+Actual device registration, live telemetry, compute hosting, and payouts are out of scope.
+
+The future desktop application should be represented by a clear placeholder. Do not create a fake download.
+
+### Billing and usage
+
+Build the visual foundations for billing history, payment methods, usage history, and cost breakdowns.
+
+Do not collect payment information or implement a fake payment flow.
+
+Do not display fabricated balances, transactions, workloads, or earnings as real user data.
+
+## 11. Developers, Documentation, and Supporting Pages
+
+Create polished pages for developers, documentation, pricing, how-it-works, about, and security.
+
+These pages should be useful and consistent with the main design.
+
+The developer page should introduce the planned API and workload deployment workflow. Any API examples must be clearly labeled as illustrative if the endpoints do not exist.
+
+The documentation page should organize planned and existing features without inventing instructions for unimplemented systems.
+
+The pricing page should explain the intended hourly pricing model without inventing finalized fees or unsupported savings claims.
+
+The security page should describe the intended security principles without claiming that future workload isolation or hosting infrastructure has already been implemented or audited.
+
+Terms and privacy pages can start as clearly identified drafts if necessary.
+
+## 12. Database and Project Structure
+
+Use Drizzle ORM with Neon PostgreSQL.
+
+Create the authentication schema required by Better Auth and the additional tables necessary for implemented features.
+
+At minimum, support:
+
+**Machine listings**
+- ID and provider identifier.
+- Resource category.
+- Hardware specifications.
+- Region.
+- Hourly price and currency.
+- Listing status.
+- Creation and update timestamps.
+
+**Favorites**
+- User ID.
+- Machine listing ID.
+- Creation timestamp.
+
+Use appropriate foreign keys, indexes, and uniqueness constraints.
+
+Keep hardware fields nullable where they do not apply to a resource category.
+
+Use appropriate monetary types rather than floating-point database columns.
+
+Add a deterministic seed script for fictional demonstration listings. Mark these listings as demonstration data and unavailable for actual deployment.
+
+Don't build a speculative workload execution schema or a complex service architecture before those features exist.
+
+Organize the code clearly around routes, reusable components, authentication, database access, and marketplace functionality. Keep abstractions proportional to the size of the application.
+
+## 13. Performance and Reliability
+
+Volcore must feel fast.
+
+- Use Server Components by default.
+- Minimize client-side JavaScript and unnecessary dependencies.
+- Avoid unnecessary client-side data fetching.
+- Paginate marketplace results.
+- Add indexes for commonly filtered and sorted fields.
+- Avoid N+1 queries and duplicate requests.
+- Use lightweight transitions and avoid expensive visual effects.
+- Prevent layout shifts and unnecessary loading screens.
+- Ensure internal navigation is responsive.
+- Cache public data appropriately without exposing private user data.
+- Provide useful loading, error, and empty states.
+
+Do not add artificial delays.
+
+Aim for strong Core Web Vitals and a Lighthouse performance score of 90 or higher on representative public pages when the environment permits.
+
+## 14. Environment and Setup
+
+Provide an `.env.example` containing the variables required by the implementation, including:
+
+- `DATABASE_URL`
+- `BETTER_AUTH_SECRET`
+- `BETTER_AUTH_URL`
+- `GOOGLE_CLIENT_ID`
+- `GOOGLE_CLIENT_SECRET`
+
+Use the exact variable names required by the chosen configuration.
+
+Document the commands needed to install dependencies, run database migrations, seed demonstration data, and start the development server.
+
+Never commit actual credentials.
+
+## 15. Scope Boundaries
+
+### Implement now
+
+- The complete page structure and navigation.
+- The visual design system.
+- Responsive layouts.
+- Functional marketplace search, filtering, sorting, and pagination.
+- Machine details and cost estimates.
+- Neon and Drizzle integration.
+- Better Auth with Google OAuth.
+- Protected routes.
+- Persistent favorites.
+- Basic account settings.
+- Appropriate loading, empty, and error states.
+
+### Leave as stubs
+
+- Actual compute rental and deployment.
+- Workload execution.
+- Hardware discovery and registration.
+- Desktop hosting application.
+- Live availability and telemetry.
+- Real earnings and payouts.
+- Payment processing.
+- Usage metering.
+- API key management and actual developer API execution.
+- Workload isolation infrastructure.
+
+Stubbed features should have polished UI where appropriate, but their unavailable status must be obvious. Never simulate successful payments, deployments, device registration, or earnings.
+
+## 16. Implementation and Acceptance Criteria
+
+Implement the project in a sensible order:
+
+1. Inspect the repository and establish the design system.
+2. Set up the database and authentication foundation.
+3. Build the global layout and navigation.
+4. Implement the marketplace and machine details.
+5. Implement authentication, dashboard, favorites, and settings.
+6. Build the provider and supporting pages.
+7. Verify functionality, responsiveness, authorization, and performance.
+
+Before finishing:
+
+- Run linting and TypeScript checks.
+- Run the production build.
+- Test marketplace filtering and sorting.
+- Test Google authentication when configured.
+- Test favorites persistence and ownership checks.
+- Test protected routes.
+- Check responsive layouts.
+- Fix errors introduced by the implementation.
+
+Deliver a concise handoff explaining what works, what remains stubbed, which environment variables are needed, and how to run the project.
+
+**Final priority:** Build a fast, polished, credible compute marketplace with a real application foundation. Prioritize the marketplace experience over elaborate marketing effects. Implement the essential functionality correctly, and leave future infrastructure as honest, well-designed placeholders.

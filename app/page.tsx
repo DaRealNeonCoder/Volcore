@@ -1,0 +1,196 @@
+import Link from "next/link";
+import { ArrowRight, ArrowUpRight, Cpu, Gauge, Layers3, Server, ShieldCheck, Sparkles, Zap } from "lucide-react";
+import { listings } from "@/lib/listings";
+
+function CubeMark({ small = false }: { small?: boolean }) {
+  return (
+    <div className={`relative ${small ? "h-20 w-20" : "h-28 w-28"}`} aria-hidden="true">
+      <div className="absolute left-1/2 top-1/2 h-[46%] w-[42%] -translate-x-[72%] -translate-y-[38%] rotate-[30deg] skew-y-[-8deg] bg-[#18204f] shadow-[inset_-7px_-5px_0_rgba(0,0,0,0.18)]" />
+      <div className="absolute left-1/2 top-1/2 h-[46%] w-[42%] -translate-x-[12%] -translate-y-[38%] rotate-[30deg] skew-y-[8deg] bg-[#202a69] shadow-[inset_-7px_-5px_0_rgba(0,0,0,0.2)]" />
+      <div className="absolute left-1/2 top-1/2 h-[46%] w-[42%] -translate-x-1/2 -translate-y-[84%] rotate-[30deg] skew-y-[-8deg] bg-[#2b3a8d] shadow-[inset_0_5px_0_rgba(255,255,255,0.05)]" />
+      <div className="absolute left-1/2 top-1/2 h-[42%] w-[42%] -translate-x-[72%] translate-y-[6%] rotate-[30deg] skew-y-[-8deg] bg-[#1d275e]" />
+      <div className="absolute left-1/2 top-1/2 h-[42%] w-[42%] -translate-x-[12%] translate-y-[6%] rotate-[30deg] skew-y-[8deg] bg-[#19204f]" />
+    </div>
+  );
+}
+
+function PreviewCard({ title, label, icon }: { title: string; label: string; icon: "cube" | "stack" }) {
+  return (
+    <div className="group relative min-h-[184px] overflow-hidden rounded-[18px] bg-[#3046ff] p-5 transition duration-300 hover:-translate-y-1 hover:bg-[#3e53ff] sm:min-h-[198px] sm:p-6">
+      <div className="absolute inset-0 bg-[radial-gradient(circle_at_70%_25%,rgba(255,255,255,0.1),transparent_33%)]" />
+      <div className="relative flex h-full flex-col justify-between">
+        <div className="flex justify-center pt-1">
+          {icon === "cube" ? <CubeMark small /> : <div className="relative h-20 w-24" aria-hidden="true">
+            <div className="absolute bottom-2 left-1/2 h-7 w-16 -translate-x-1/2 rotate-[30deg] skew-y-[-10deg] bg-[#1a215b] shadow-[inset_-5px_-4px_0_rgba(0,0,0,0.18)]" />
+            <div className="absolute bottom-6 left-1/2 h-7 w-16 -translate-x-1/2 rotate-[30deg] skew-y-[-10deg] bg-[#222b73] shadow-[inset_-5px_-4px_0_rgba(0,0,0,0.18)]" />
+            <div className="absolute bottom-10 left-1/2 h-7 w-16 -translate-x-1/2 rotate-[30deg] skew-y-[-10deg] bg-[#30408f]" />
+          </div>}
+        </div>
+        <div className="flex items-end justify-between gap-3">
+          <span className="text-[10px] font-medium uppercase tracking-[0.14em] text-white/70">{label}</span>
+          <span className="grid h-7 w-7 place-items-center rounded-full bg-black/80 text-white transition group-hover:rotate-45">
+            <ArrowUpRight size={13} />
+          </span>
+        </div>
+        <h3 className="sr-only">{title}</h3>
+      </div>
+    </div>
+  );
+}
+
+export default function HomePage() {
+  return (
+    <div className="overflow-hidden">
+      <section className="relative min-h-[700px] border-b border-white/10 bg-[#111217] pt-28 sm:min-h-[760px] sm:pt-36">
+        <div className="grid-fade pointer-events-none absolute inset-0 opacity-50" />
+        <div className="noise pointer-events-none absolute inset-0" />
+        <div className="relative mx-auto grid max-w-[1240px] items-center gap-12 px-6 pb-20 sm:px-10 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16 lg:px-12 lg:pb-28">
+          <div className="max-w-[625px]">
+            <div className="mb-7 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.035] px-3 py-1.5 text-[10px] uppercase tracking-[0.16em] text-[#9b9ca7]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#4f63ff] shadow-[0_0_12px_#4f63ff]" />
+              The open compute marketplace
+            </div>
+            <h1 className="display-font max-w-[680px] text-[clamp(3.35rem,7vw,6.25rem)] font-medium leading-[0.93] text-[#f1f1f5]">
+              Compute for the work <span className="text-[#6978ff]">ahead.</span>
+            </h1>
+            <p className="mt-7 max-w-[485px] text-[15px] leading-7 text-[#9697a3] sm:text-base">
+              Find the right GPU, CPU, or machine for your next workload. Transparent hourly pricing, useful specs, and no infrastructure maze.
+            </p>
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              <Link href="/marketplace" className="group flex items-center gap-2 rounded-full bg-[#3046ff] px-5 py-3 text-[13px] font-medium text-white transition hover:bg-[#4057ff]">
+                Explore the marketplace
+                <ArrowRight size={15} className="transition-transform group-hover:translate-x-0.5" />
+              </Link>
+              <Link href="/earn" className="flex items-center gap-2 rounded-full border border-white/15 px-5 py-3 text-[13px] text-[#d2d2d8] transition hover:border-white/30 hover:bg-white/5">
+                Earn with your hardware
+                <ArrowUpRight size={14} />
+              </Link>
+            </div>
+            <div className="mt-11 flex flex-wrap gap-x-7 gap-y-3 text-[11px] text-[#72737e]">
+              <span className="flex items-center gap-2"><ShieldCheck size={14} className="text-[#6878ff]" /> Transparent pricing</span>
+              <span className="flex items-center gap-2"><Zap size={14} className="text-[#6878ff]" /> Built for fast starts</span>
+            </div>
+          </div>
+
+          <div className="relative mx-auto w-full max-w-[510px] lg:pt-4">
+            <div className="absolute -inset-8 rounded-full bg-[#3046ff]/10 blur-3xl" />
+            <div className="relative grid gap-3 sm:gap-4">
+              <PreviewCard title="Reserved compute" label="Reserved GPU clusters" icon="cube" />
+              <PreviewCard title="On-demand compute" label="On-demand GPU instances" icon="stack" />
+            </div>
+            <div className="mt-4 flex items-center justify-between rounded-2xl border border-white/10 bg-[#171820] px-4 py-3 text-[11px] text-[#858691]">
+              <span className="flex items-center gap-2"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> 12 machines available now</span>
+              <Link href="/marketplace" className="text-white transition hover:text-[#7887ff]">Browse all <ArrowRight size={13} className="ml-1 inline" /></Link>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="bg-[#0c0d12] px-6 py-20 sm:px-10 lg:px-12 lg:py-28">
+        <div className="mx-auto max-w-[1240px]">
+          <div className="flex flex-col justify-between gap-6 border-b border-white/10 pb-8 sm:flex-row sm:items-end">
+            <div>
+              <p className="mb-3 text-[10px] uppercase tracking-[0.18em] text-[#6978ff]">Start with what you need</p>
+              <h2 className="display-font max-w-[500px] text-4xl font-medium leading-[1.05] text-white sm:text-5xl">The marketplace, without the guesswork.</h2>
+            </div>
+            <Link href="/marketplace" className="group flex items-center gap-2 text-sm text-[#a6a7b1] transition hover:text-white">View marketplace <ArrowUpRight size={15} className="transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" /></Link>
+          </div>
+
+          <div className="grid gap-3 pt-5 lg:grid-cols-[1.2fr_0.8fr]">
+            <div className="rounded-3xl border border-white/10 bg-[#15161d] p-5 sm:p-7">
+              <div className="mb-8 flex items-start justify-between">
+                <div>
+                  <div className="mb-2 flex items-center gap-2 text-[10px] uppercase tracking-[0.16em] text-[#737580]"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Live demo inventory</div>
+                  <h3 className="text-2xl font-medium tracking-tight text-white">Popular right now</h3>
+                </div>
+                <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-[11px] text-[#93949e]">Sort: Recommended</div>
+              </div>
+              <div className="divide-y divide-white/10">
+                {listings.slice(0, 3).map((listing) => (
+                  <Link href={`/marketplace/machines/${listing.id}`} key={listing.id} className="group grid gap-4 py-4 first:pt-0 last:pb-0 sm:grid-cols-[1fr_auto] sm:items-center">
+                    <div className="flex items-center gap-3">
+                      <div className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br ${listing.accent}`}><Cpu size={18} className="text-white/80" /></div>
+                      <div>
+                        <div className="text-sm font-medium text-white group-hover:text-[#8490ff]">{listing.name}</div>
+                        <div className="mt-1 text-xs text-[#777984]">{listing.chip} · {listing.region.split(" · ")[0]}</div>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-8 sm:block sm:text-right">
+                      <span className="text-[11px] text-emerald-400">{listing.availability}</span>
+                      <div className="mt-1 text-sm text-white">${listing.price.toFixed(2)}<span className="text-xs text-[#777984]"> / hr</span></div>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
+              <div className="rounded-3xl border border-white/10 bg-[#1a1b23] p-6">
+                <div className="mb-8 flex h-10 w-10 items-center justify-center rounded-xl bg-[#3046ff]/15 text-[#7180ff]"><Gauge size={19} /></div>
+                <h3 className="text-lg font-medium text-white">Compare what matters</h3>
+                <p className="mt-2 max-w-[270px] text-sm leading-6 text-[#858691]">Price, memory, region, and availability in one clean view.</p>
+              </div>
+              <div className="rounded-3xl border border-white/10 bg-[#1a1b23] p-6">
+                <div className="mb-8 flex h-10 w-10 items-center justify-center rounded-xl bg-[#3046ff]/15 text-[#7180ff]"><Layers3 size={19} /></div>
+                <h3 className="text-lg font-medium text-white">Make the next move</h3>
+                <p className="mt-2 max-w-[270px] text-sm leading-6 text-[#858691]">Save a machine for later, then deploy when the platform is ready.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="border-y border-white/10 bg-[#12131a] px-6 py-20 sm:px-10 lg:px-12 lg:py-24">
+        <div className="mx-auto grid max-w-[1240px] gap-12 lg:grid-cols-[0.85fr_1.15fr] lg:items-end">
+          <div>
+            <p className="mb-3 text-[10px] uppercase tracking-[0.18em] text-[#6978ff]">One platform, many workloads</p>
+            <h2 className="display-font text-4xl font-medium leading-[1.04] text-white sm:text-5xl">Built for the way compute actually gets used.</h2>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {[
+              ["AI & machine learning", "Train, fine-tune, and run inference without overbuying hardware.", Sparkles],
+              ["3D & creative work", "Spin up the right graphics horsepower for your next render.", Layers3],
+              ["Simulation & research", "Move demanding experiments forward with flexible capacity.", Server],
+              ["Development", "Use clean, predictable compute for builds, tests, and services.", Cpu],
+            ].map(([title, description, Icon]) => {
+              const FeatureIcon = Icon as typeof Sparkles;
+              return <div key={title as string} className="rounded-2xl border border-white/10 bg-[#181920] p-5 transition hover:border-[#4b5dff]/60">
+                <FeatureIcon size={18} className="mb-8 text-[#6e7cff]" />
+                <h3 className="text-sm font-medium text-white">{title as string}</h3>
+                <p className="mt-2 text-xs leading-5 text-[#81828d]">{description as string}</p>
+              </div>;
+            })}
+          </div>
+        </div>
+      </section>
+
+      <section className="relative overflow-hidden bg-[#3046ff] px-6 py-20 sm:px-10 lg:px-12 lg:py-24">
+        <div className="absolute -right-10 -top-24 h-80 w-80 rounded-full border-[40px] border-white/10" />
+        <div className="relative mx-auto flex max-w-[1240px] flex-col items-start justify-between gap-8 sm:flex-row sm:items-end">
+          <div className="max-w-[600px]">
+            <p className="mb-4 text-[10px] uppercase tracking-[0.18em] text-white/65">Have compute to spare?</p>
+            <h2 className="display-font text-4xl font-medium leading-[1.02] text-white sm:text-6xl">Put your hardware to work.</h2>
+            <p className="mt-5 max-w-[480px] text-sm leading-6 text-white/70">Volcore is building a better way to share capacity. Join the provider waitlist and help shape what comes next.</p>
+          </div>
+          <Link href="/earn" className="group flex shrink-0 items-center gap-2 rounded-full bg-white px-5 py-3 text-sm font-medium text-[#2537c9] transition hover:bg-[#e6e9ff]">Learn about earning <ArrowUpRight size={15} className="transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" /></Link>
+        </div>
+      </section>
+
+      <footer className="bg-[#0c0d12] px-6 py-10 sm:px-10 lg:px-12">
+        <div className="mx-auto flex max-w-[1240px] flex-col justify-between gap-8 border-t border-white/10 pt-8 sm:flex-row">
+          <div>
+            <div className="flex items-center gap-2.5"><span className="grid h-7 w-7 place-items-center rounded-lg bg-white text-[11px] font-black tracking-[-0.15em] text-[#161721]">V/</span><span className="text-sm font-semibold text-white">Volcore</span></div>
+            <p className="mt-3 text-xs text-[#696a75]">Compute, on demand.</p>
+          </div>
+          <div className="grid grid-cols-2 gap-x-12 gap-y-3 text-xs text-[#777984] sm:flex sm:gap-7">
+            <Link href="/marketplace" className="hover:text-white">Marketplace</Link>
+            <Link href="/developers" className="hover:text-white">Developers</Link>
+            <Link href="/pricing" className="hover:text-white">Pricing</Link>
+            <Link href="/security" className="hover:text-white">Security</Link>
+            <Link href="/about" className="hover:text-white">About</Link>
+          </div>
+          <span className="text-xs text-[#555660]">© 2026 Volcore</span>
+        </div>
+      </footer>
+    </div>
+  );
+}

@@ -1,0 +1,71 @@
+"use client";
+
+import Link from "next/link";
+import { Menu, X, ArrowUpRight, CircleUserRound } from "lucide-react";
+import { useState } from "react";
+
+const navItems = [
+  ["Marketplace", "/marketplace"],
+  ["How it works", "/how-it-works"],
+  ["Earn with hardware", "/earn"],
+  ["Developers", "/developers"],
+];
+
+export function SiteHeader() {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <header className="absolute inset-x-0 top-0 z-50 px-4 pt-4 sm:px-6 lg:px-10">
+      <div className="mx-auto flex max-w-[1240px] items-center justify-between rounded-full border border-white/10 bg-[#191a22]/90 px-4 py-2.5 shadow-2xl shadow-black/20 backdrop-blur-xl sm:px-5">
+        <Link href="/" className="flex items-center gap-2.5" onClick={() => setOpen(false)}>
+          <span className="grid h-7 w-7 place-items-center rounded-lg bg-white text-[#161721]">
+            <span className="text-[11px] font-black tracking-[-0.15em]">V/</span>
+          </span>
+          <span className="text-sm font-semibold tracking-tight text-white">Volcore</span>
+        </Link>
+
+        <nav className="hidden items-center gap-7 text-[12px] text-[#aaaab4] lg:flex">
+          {navItems.map(([label, href]) => (
+            <Link key={href} href={href} className="transition-colors hover:text-white">
+              {label}
+            </Link>
+          ))}
+        </nav>
+
+        <div className="hidden items-center gap-2 sm:flex">
+          <Link href="/login" className="hidden px-3 py-2 text-[12px] text-[#b8b8c2] transition-colors hover:text-white md:block">
+            Sign in
+          </Link>
+          <Link href="/marketplace" className="group flex items-center gap-2 rounded-full bg-[#3046ff] px-4 py-2 text-[12px] font-medium text-white transition hover:bg-[#4156ff]">
+            Explore compute
+            <ArrowUpRight size={13} className="transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+          </Link>
+        </div>
+
+        <button type="button" aria-label="Toggle menu" onClick={() => setOpen((value) => !value)} className="rounded-full p-2 text-white sm:hidden">
+          {open ? <X size={19} /> : <Menu size={19} />}
+        </button>
+      </div>
+
+      {open && (
+        <div className="mx-auto mt-2 max-w-[1240px] rounded-3xl border border-white/10 bg-[#191a22] p-4 shadow-2xl sm:hidden">
+          <nav className="grid gap-1">
+            {navItems.map(([label, href]) => (
+              <Link key={href} href={href} onClick={() => setOpen(false)} className="rounded-xl px-3 py-3 text-sm text-[#b8b8c2] hover:bg-white/5 hover:text-white">
+                {label}
+              </Link>
+            ))}
+          </nav>
+          <div className="mt-3 grid grid-cols-2 gap-2 border-t border-white/10 pt-3">
+            <Link href="/login" onClick={() => setOpen(false)} className="flex items-center justify-center gap-2 rounded-xl border border-white/10 px-3 py-3 text-sm text-white">
+              <CircleUserRound size={16} /> Sign in
+            </Link>
+            <Link href="/marketplace" onClick={() => setOpen(false)} className="flex items-center justify-center rounded-xl bg-[#3046ff] px-3 py-3 text-sm font-medium text-white">
+              Explore
+            </Link>
+          </div>
+        </div>
+      )}
+    </header>
+  );
+}
