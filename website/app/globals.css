@@ -18,6 +18,8 @@
 html {
   background: var(--background);
   scroll-behavior: smooth;
+  scrollbar-color: var(--blue) var(--background);
+  scrollbar-width: thin;
 }
 
 body {
@@ -27,6 +29,25 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--background);
+}
+
+::-webkit-scrollbar-thumb {
+  border: 2px solid var(--background);
+  border-radius: 999px;
+  background: #2638c9;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--blue-bright);
 }
 
 a {
