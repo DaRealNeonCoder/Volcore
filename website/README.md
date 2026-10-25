@@ -20,7 +20,13 @@ copy .env.example .env.local
 npm run dev
 ```
 
-Set `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and `NEXT_PUBLIC_APP_URL` in `.env.local`. For local webhook testing, use Stripe CLI to forward events to:
+Set `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and `NEXT_PUBLIC_APP_URL` in `.env.local`. Google OAuth should use this callback URL during local development:
+
+```text
+http://localhost:3000/api/auth/callback/google
+```
+
+For local webhook testing, use Stripe CLI to forward events to:
 
 ```text
 http://localhost:3000/api/stripe/webhook

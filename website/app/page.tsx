@@ -182,11 +182,12 @@ export default function HomePage() {
             <p className="mt-3 text-xs text-[#696a75]">Compute, on demand.</p>
           </div>
           <div className="grid grid-cols-2 gap-x-12 gap-y-3 text-xs text-[#777984] sm:flex sm:gap-7">
-            <Link href="/marketplace" className="hover:text-white">Marketplace</Link>
-            <Link href="/developers" className="hover:text-white">Developers</Link>
-            <Link href="/pricing" className="hover:text-white">Pricing</Link>
-            <Link href="/security" className="hover:text-white">Security</Link>
-            <Link href="/about" className="hover:text-white">About</Link>
+             <Link href="/marketplace" className="hover:text-white">Marketplace</Link>
+             <Link href="/developers" className="hover:text-white">Developers</Link>
+             <Link href="/download" className="hover:text-white">Download</Link>
+             <Link href="/pricing" className="hover:text-white">Pricing</Link>
+             <Link href="/security" className="hover:text-white">Security</Link>
+             <Link href="/about" className="hover:text-white">About</Link>
           </div>
           <span className="text-xs text-[#555660]">© 2026 Volcore</span>
         </div>

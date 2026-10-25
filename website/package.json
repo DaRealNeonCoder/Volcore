@@ -22,6 +22,7 @@
   },
   "homepage": "https://github.com/DaRealNeonCoder/Volcore#readme",
   "dependencies": {
+    "better-auth": "^1.7.13",
     "clsx": "^2.1.1",
     "lucide-react": "^1.61.0",
     "next": "^16.4.3",

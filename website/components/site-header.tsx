@@ -9,6 +9,7 @@ const navItems = [
   ["How it works", "/how-it-works"],
   ["Earn with hardware", "/earn"],
   ["Developers", "/developers"],
+  ["Download", "/download"],
 ];
 
 export function SiteHeader() {
