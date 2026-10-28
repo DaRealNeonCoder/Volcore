@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { Menu, X, ArrowUpRight, CircleUserRound } from "lucide-react";
+import { Menu, X, ArrowUpRight, CircleUserRound, LogOut, ChevronDown } from "lucide-react";
 import { useState } from "react";
+import { authClient } from "@/lib/auth-client";
 
 const navItems = [
   ["Marketplace", "/marketplace"],
@@ -14,6 +15,7 @@ const navItems = [
 
 export function SiteHeader() {
   const [open, setOpen] = useState(false);
+  const { data: session } = authClient.useSession();
 
   return (
     <header className="absolute inset-x-0 top-0 z-50 px-4 pt-4 sm:px-6 lg:px-10">
@@ -34,9 +36,52 @@ export function SiteHeader() {
         </nav>
 
         <div className="hidden items-center gap-2 sm:flex">
-          <Link href="/login" className="hidden px-3 py-2 text-[12px] text-[#b8b8c2] transition-colors hover:text-white md:block">
-            Sign in
-          </Link>
+          {session?.user ? (
+            <div className="relative">
+              <button
+                type="button"
+                className="group flex items-center gap-2 rounded-full bg-[#3046ff] px-4 py-2 text-[12px] font-medium text-white transition hover:bg-[#4156ff]"
+                onClick={() => setOpen(!open)}
+              >
+                <CircleUserRound size={13} />
+                {session.user.name || session.user.email}
+                <ChevronDown size={11} className="transition-transform group-open:rotate-180" />
+              </button>
+              {open && (
+                <div className="absolute right-0 mt-2 w-48 rounded-xl border border-white/10 bg-[#15161d] py-2 shadow-2xl z-50">
+                  <Link
+                    href="/dashboard"
+                    className="flex items-center gap-2 px-3 py-2 text-sm text-white hover:bg-white/5"
+                    onClick={() => setOpen(false)}
+                  >
+                    <CircleUserRound size={15} /> Dashboard
+                  </Link>
+                  <Link
+                    href="/provider"
+                    className="flex items-center gap-2 px-3 py-2 text-sm text-white hover:bg-white/5"
+                    onClick={() => setOpen(false)}
+                  >
+                    <CircleUserRound size={15} /> Provider
+                  </Link>
+                  <hr className="my-2 border-white/10" />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await authClient.signOut();
+                      setOpen(false);
+                    }}
+                    className="flex w-full items-center gap-2 px-3 py-2 text-sm text-red-300 hover:bg-white/5"
+                  >
+                    <LogOut size={15} /> Sign out
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <Link href="/login" className="hidden px-3 py-2 text-[12px] text-[#b8b8c2] transition-colors hover:text-white md:block">
+              Sign in
+            </Link>
+          )}
           <Link href="/marketplace" className="group flex items-center gap-2 rounded-full bg-[#3046ff] px-4 py-2 text-[12px] font-medium text-white transition hover:bg-[#4156ff]">
             Explore compute
             <ArrowUpRight size={13} className="transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
@@ -58,12 +103,25 @@ export function SiteHeader() {
             ))}
           </nav>
           <div className="mt-3 grid grid-cols-2 gap-2 border-t border-white/10 pt-3">
-            <Link href="/login" onClick={() => setOpen(false)} className="flex items-center justify-center gap-2 rounded-xl border border-white/10 px-3 py-3 text-sm text-white">
-              <CircleUserRound size={16} /> Sign in
-            </Link>
-            <Link href="/marketplace" onClick={() => setOpen(false)} className="flex items-center justify-center rounded-xl bg-[#3046ff] px-3 py-3 text-sm font-medium text-white">
-              Explore
-            </Link>
+            {session?.user ? (
+              <>
+                <Link href="/dashboard" onClick={() => setOpen(false)} className="flex items-center justify-center gap-2 rounded-xl bg-[#3046ff] px-3 py-3 text-sm font-medium text-white">
+                  <CircleUserRound size={16} /> Dashboard
+                </Link>
+                <Link href="/provider" onClick={() => setOpen(false)} className="flex items-center justify-center gap-2 rounded-xl border border-white/10 px-3 py-3 text-sm text-white hover:bg-white/5">
+                  <CircleUserRound size={16} /> Provider
+                </Link>
+              </>
+            ) : (
+              <>
+                <Link href="/login" onClick={() => setOpen(false)} className="flex items-center justify-center gap-2 rounded-xl border border-white/10 px-3 py-3 text-sm text-white">
+                  <CircleUserRound size={16} /> Sign in
+                </Link>
+                <Link href="/marketplace" onClick={() => setOpen(false)} className="flex items-center justify-center rounded-xl bg-[#3046ff] px-3 py-3 text-sm font-medium text-white">
+                  Explore
+                </Link>
+              </>
+            )}
           </div>
         </div>
       )}
