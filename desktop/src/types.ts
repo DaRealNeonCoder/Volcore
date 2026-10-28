@@ -77,4 +77,18 @@ export interface PersistedPreferences {
   accountName: string;
   sharingState: SharingState;
   resources: ResourceConfig;
+  hardwareFingerprint: string | null;
+}
+
+export interface HardwareFingerprint {
+  fingerprint: string;
+  hardware: {
+    cpu_name: string;
+    cpu_cores: number;
+    ram_total_gb: number;
+    gpu_name: string;
+    gpu_memory_gb: number | null;
+    storage_total_gb: number;
+    os: string;
+  };
 }

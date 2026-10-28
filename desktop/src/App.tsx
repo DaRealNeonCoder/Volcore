@@ -41,15 +41,19 @@ import {
   estimateNet,
   formatCurrency,
 } from "./services/demo";
-import { appConfig, unavailableBackendMessage } from "./services/config";
+import { appConfig, unavailableBackendMessage, type AppMode } from "./services/config";
 import { loadPreferences, savePreferences } from "./services/preferences";
-import type { ActivityCategory, ActivityEvent, Job, JobStatus, MetricsSnapshot, Page, PersistedPreferences, ResourceConfig, SharingState } from "./types";
+import { detectHardware, reverifyHardware, getHardwareFingerprint } from "./services/hardware";
+import { listJobs, startJob, stopJob, createJob } from "./services/jobs";
+import { realProvider } from "./services/realProvider";
+import type { ActivityCategory, ActivityEvent, HardwareFingerprint, Job, JobStatus, MetricsSnapshot, Page, PersistedPreferences, ResourceConfig, SharingState } from "./types";
 
 const initialPreferences: PersistedPreferences = {
   setupComplete: false,
   accountName: "Demo Host",
   sharingState: "ready",
   resources: defaultResources,
+  hardwareFingerprint: null,
 };
 
 const navItems: Array<{ id: Page; label: string; icon: typeof LayoutDashboard }> = [
@@ -69,10 +73,64 @@ function App() {
   const [activity, setActivity] = useState<ActivityEvent[]>(demoActivity);
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
   const [tick, setTick] = useState(0);
+  const [hardwareCheck, setHardwareCheck] = useState<{ matching: boolean; current: HardwareFingerprint | null; stored: string | null } | null>(null);
+  const [verifyingHardware, setVerifyingHardware] = useState(false);
 
   useEffect(() => {
     void loadPreferences(initialPreferences).then(setPreferences);
   }, []);
+
+  // Check hardware when preferences load
+  useEffect(() => {
+    if (!preferences) return;
+    void checkHardwareMatch();
+  }, [preferences]);
+
+  const checkHardwareMatch = async () => {
+    if (!preferences) return;
+    try {
+      const current = await getHardwareFingerprint();
+      const stored = preferences.hardwareFingerprint;
+      const matching = stored === current.fingerprint;
+      setHardwareCheck({ matching, current, stored });
+
+      // Update stored fingerprint if this is the first time
+      if (!stored) {
+        setPreferences(prev => prev ? { ...prev, hardwareFingerprint: current.fingerprint } : prev);
+      }
+    } catch (error) {
+      console.error("Hardware check failed:", error);
+      setHardwareCheck({ matching: true, current: null, stored: preferences.hardwareFingerprint });
+    }
+  };
+
+  const handleReverifyHardware = async () => {
+    setVerifyingHardware(true);
+    try {
+      await reverifyHardware();
+      await checkHardwareMatch();
+      setActivity(prev => [{
+        id: `activity-${Date.now()}`,
+        category: "system",
+        title: "Hardware re-verified",
+        detail: "Hardware fingerprint has been updated.",
+        time: "Just now",
+        tone: "positive",
+      }, ...prev]);
+    } catch (error) {
+      console.error("Re-verification failed:", error);
+      setActivity(prev => [{
+        id: `activity-${Date.now()}`,
+        category: "system",
+        title: "Hardware re-verification failed",
+        detail: "Could not re-verify hardware configuration.",
+        time: "Just now",
+        tone: "warning",
+      }, ...prev]);
+    } finally {
+      setVerifyingHardware(false);
+    }
+  };
 
   useEffect(() => {
     if (preferences) void savePreferences(preferences);
@@ -103,7 +161,20 @@ function App() {
     return <div className="loading-shell"><RefreshCw size={18} /> Loading host preferences…</div>;
   }
 
-  const setSharingState = (next: SharingState, message: string) => {
+  const setSharingState = async (next: SharingState, message: string) => {
+    // Check hardware before starting sharing
+    if (next === "working" && hardwareCheck && !hardwareCheck.matching) {
+      setActivity((current) => [{
+        id: `activity-${Date.now()}`,
+        category: "system",
+        title: "Hardware mismatch detected",
+        detail: "Hardware has changed since last verification. Please re-verify hardware before starting sharing.",
+        time: "Just now",
+        tone: "warning",
+      }, ...current]);
+      return;
+    }
+
     setPreferences((current) => current ? { ...current, sharingState: next } : current);
     setActivity((current) => [{
       id: `activity-${Date.now()}`,
@@ -155,7 +226,7 @@ function App() {
           {page === "jobs" && <Jobs jobs={jobs} onSelectJob={setSelectedJob} />}
           {page === "earnings" && <Earnings resources={preferences.resources} />}
           {page === "activity" && <ActivityPage events={activity} />}
-          {page === "settings" && <Settings preferences={preferences} onSave={(next) => setPreferences(next)} onNavigate={setPage} />}
+          {page === "settings" && <Settings preferences={preferences} onSave={(next) => setPreferences(next)} onNavigate={setPage} hardwareCheck={hardwareCheck} onReverifyHardware={handleReverifyHardware} verifyingHardware={verifyingHardware} />}
         </div>
       </main>
       {selectedJob && <JobModal job={selectedJob} onClose={() => setSelectedJob(null)} />}
@@ -189,6 +260,8 @@ function Onboarding({ preferences, onComplete }: { preferences: PersistedPrefere
   const [step, setStep] = useState(0);
   const [scanProgress, setScanProgress] = useState(0);
   const [resources, setResources] = useState(preferences.resources);
+  const [hardwareFingerprint, setHardwareFingerprint] = useState<string | null>(null);
+  const [capturingFingerprint, setCapturingFingerprint] = useState(false);
   const steps = ["Welcome", "Hardware scan", "Resource limits", "Account", "Ready"];
   useEffect(() => {
     if (step !== 1) return undefined;
@@ -197,6 +270,21 @@ function Onboarding({ preferences, onComplete }: { preferences: PersistedPrefere
     return () => window.clearInterval(timer);
   }, [step]);
   const next = () => setStep((value) => Math.min(4, value + 1));
+
+  const handleComplete = async () => {
+    setCapturingFingerprint(true);
+    try {
+      const result = await getHardwareFingerprint();
+      setHardwareFingerprint(result.fingerprint);
+      onComplete({ ...preferences, setupComplete: true, resources, sharingState: "ready", hardwareFingerprint: result.fingerprint });
+    } catch (error) {
+      console.error("Failed to capture hardware fingerprint:", error);
+      onComplete({ ...preferences, setupComplete: true, resources, sharingState: "ready", hardwareFingerprint: null });
+    } finally {
+      setCapturingFingerprint(false);
+    }
+  };
+
   return (
     <div className="onboarding-shell">
       <div className="onboarding-grid" />
@@ -207,7 +295,7 @@ function Onboarding({ preferences, onComplete }: { preferences: PersistedPrefere
         {step === 1 && <div className="wizard-content"><div className="wizard-icon scanning"><RefreshCw size={27} /></div><p className="eyebrow">STEP 02 / HARDWARE DETECTION</p><h1>Scanning this device.</h1><p className="wizard-copy">The demo scan shows the shape of real hardware detection. Missing values are reported as unavailable instead of guessed.</p><div className="scan-progress"><span style={{ width: `${scanProgress}%` }} /></div><div className="scan-list"><ScanRow label="CPU and memory" value={scanProgress >= 40 ? `${demoHardware.cpuName} · ${demoHardware.ramTotalGb} GB RAM` : "Scanning…"} done={scanProgress >= 40} /><ScanRow label="Graphics adapter" value={scanProgress >= 60 ? `${demoHardware.gpuName} · ${demoHardware.gpuMemoryGb} GB VRAM` : "Scanning…"} done={scanProgress >= 60} /><ScanRow label="Storage and operating system" value={scanProgress >= 100 ? `${demoHardware.storageTotalGb} GB · ${demoHardware.os}` : "Scanning…"} done={scanProgress >= 100} /></div><button className="primary-button full" onClick={next} disabled={scanProgress < 100}>Continue <ArrowRight size={16} /></button></div>}
         {step === 2 && <div className="wizard-content"><div className="wizard-icon"><SlidersHorizontal size={27} /></div><p className="eyebrow">STEP 03 / RESOURCE LIMITS</p><h1>Choose a safe starting point.</h1><p className="wizard-copy">These limits control the demo provider only. You can edit them any time from Resources.</p><div className="setup-controls"><label>CPU limit <strong>{resources.cpuLimit}%</strong><input type="range" min="10" max="90" value={resources.cpuLimit} onChange={(event) => setResources({ ...resources, cpuLimit: Number(event.target.value) })} /></label><label>RAM for Volcore <strong>{resources.ramLimitGb} GB</strong><input type="range" min="2" max={demoHardware.ramTotalGb - 2} value={resources.ramLimitGb} onChange={(event) => setResources({ ...resources, ramLimitGb: Number(event.target.value) })} /></label><label className="toggle-row"><span><strong>Enable GPU sharing</strong><small>Detected GPU: {demoHardware.gpuName}</small></span><input type="checkbox" checked={resources.gpuEnabled} onChange={(event) => setResources({ ...resources, gpuEnabled: event.target.checked })} /></label></div><button className="primary-button full" onClick={next}>Save and continue <ArrowRight size={16} /></button></div>}
         {step === 3 && <div className="wizard-content"><div className="wizard-icon"><ShieldCheck size={27} /></div><p className="eyebrow">STEP 04 / ACCOUNT</p><h1>Connect when you are ready.</h1><p className="wizard-copy">The real account service will connect here in a later phase. For now, continue as a local demo host to try the dashboard.</p><div className="account-option selected"><div className="option-icon"><Sparkles size={17} /></div><div><strong>Continue in demo mode</strong><span>No account or backend connection required.</span></div><Check size={18} /></div><div className="account-option disabled"><div className="option-icon"><Wifi size={17} /></div><div><strong>Connect Volcore account</strong><span>Unavailable until the backend service is connected.</span></div><span className="unavailable-label">Unavailable</span></div><button className="primary-button full" onClick={next}>Continue in demo mode <ArrowRight size={16} /></button></div>}
-        {step === 4 && <div className="wizard-content"><div className="wizard-icon ready"><Check size={27} /></div><p className="eyebrow">SETUP COMPLETE</p><h1>Your host is ready.</h1><p className="wizard-copy">You can start sharing at any time. The dashboard will keep demo estimates, system totals, and Volcore’s share separate.</p><div className="ready-summary"><SummaryRow label="Provider" value="Local simulated runtime" /><SummaryRow label="GPU sharing" value={resources.gpuEnabled ? "Enabled" : "Disabled"} /><SummaryRow label="CPU limit" value={`${resources.cpuLimit}%`} /><SummaryRow label="Persistence" value="Local preferences" /></div><button className="primary-button full" onClick={() => onComplete({ ...preferences, setupComplete: true, resources, sharingState: "ready" })}>Open host dashboard <ArrowRight size={16} /></button></div>}
+        {step === 4 && <div className="wizard-content"><div className="wizard-icon ready"><Check size={27} /></div><p className="eyebrow">SETUP COMPLETE</p><h1>Your host is ready.</h1><p className="wizard-copy">You can start sharing at any time. The dashboard will keep demo estimates, system totals, and Volcore’s share separate.</p><div className="ready-summary"><SummaryRow label="Provider" value="Local simulated runtime" /><SummaryRow label="GPU sharing" value={resources.gpuEnabled ? "Enabled" : "Disabled"} /><SummaryRow label="CPU limit" value={`${resources.cpuLimit}%`} /><SummaryRow label="Persistence" value="Local preferences" /></div><button className="primary-button full" onClick={handleComplete} disabled={capturingFingerprint}>{capturingFingerprint ? <><RefreshCw size={16} className="spin" /> Capturing hardware... <ArrowRight size={16} /></> : <>Open host dashboard <ArrowRight size={16} /></>}</button></div>}
       </div>
     </div>
   );
@@ -240,9 +328,156 @@ function Toggle({ label, description, value, onChange }: { label: string; descri
 
 function Jobs({ jobs, onSelectJob }: { jobs: Job[]; onSelectJob: (job: Job) => void }) {
   const [filter, setFilter] = useState<"all" | JobStatus>("all");
+  const [showSubmitModal, setShowSubmitModal] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [script, setScript] = useState(`import torch
+import time
+
+print("Starting GPU computation...")
+if torch.cuda.is_available():
+    device = torch.device("cuda")
+    print(f"Using GPU: {torch.cuda.get_device_name(0)}")
+    # Matrix multiplication on GPU
+    a = torch.randn(1000, 1000, device=device)
+    b = torch.randn(1000, 1000, device=device)
+    start = time.time()
+    c = torch.matmul(a, b)
+    elapsed = time.time() - start
+    print(f"GPU computation completed in {elapsed:.2f}s")
+    print(f"Result shape: {c.shape}")
+else:
+    print("CUDA not available, using CPU")
+    a = torch.randn(1000, 1000)
+    b = torch.randn(1000, 1000)
+    start = time.time()
+    c = torch.matmul(a, b)
+    elapsed = time.time() - start
+    print(f"CPU computation completed in {elapsed:.2f}s")
+
+print("Job completed successfully!")`);
+  const [jobName, setJobName] = useState("PyTorch GPU Test");
+  const [gpuEnabled, setGpuEnabled] = useState(true);
+  const [payoutAmount, setPayoutAmount] = useState(0.50);
+
   const filtered = filter === "all" ? jobs : jobs.filter((job) => job.status === filter);
   const tabs: Array<[typeof filter, string]> = [["all", "All"], ["running", "Running"], ["queued", "Queued"], ["completed", "Completed"], ["failed", "Failed"], ["cancelled", "Cancelled"]];
-  return <div className="jobs-page"><PageIntro eyebrow="WORKLOAD QUEUE" title="Jobs" text="Every workload below is labeled demo data and comes from the simulated runtime interface." action={<span className="runtime-pill"><span className="status-dot" /> Runtime connected</span>} /><div className="panel table-panel"><div className="tabs">{tabs.map(([id, label]) => <button key={id} className={filter === id ? "active" : ""} onClick={() => setFilter(id)}>{label}<span>{id === "all" ? jobs.length : jobs.filter((job) => job.status === id).length}</span></button>)}</div><div className="table-head"><span>Workload</span><span>Status</span><span>Allocation</span><span>Progress</span><span>Earnings</span><span /></div>{filtered.length === 0 ? <EmptyState icon={<Square size={19} />} title="No jobs in this view" text="The simulated runtime has no matching workloads." /> : filtered.map((job) => <button className="table-row" key={job.id} onClick={() => onSelectJob(job)}><span className="job-primary"><strong>{job.name}</strong><small>{job.id} · {job.type}</small></span><span><StatusLabel status={job.status} /></span><span className="table-muted">{job.allocation}</span><span className="table-progress">{job.progress === null ? "—" : <><i style={{ width: `${job.progress}%` }} /><small>{job.progress}%</small></>}</span><span className="table-earnings">{formatCurrency(job.earnings)}<small>Estimated</small></span><ArrowRight size={15} /></button>)}</div></div>;
+
+  const handleSubmitJob = async () => {
+    if (!script.trim()) return;
+    setSubmitting(true);
+    try {
+      // Create the job via Tauri
+      const newJob = await createJob({
+        name: jobName,
+        script,
+        gpuEnabled,
+        cpuLimit: 50,
+        memoryLimitMb: 4096,
+        payoutAmount,
+      });
+      // Start the job
+      await startJob(newJob.id);
+      setShowSubmitModal(false);
+      setScript(`import torch
+import time
+
+print("Starting GPU computation...")
+if torch.cuda.is_available():
+    device = torch.device("cuda")
+    print(f"Using GPU: {torch.cuda.get_device_name(0)}")
+    a = torch.randn(1000, 1000, device=device)
+    b = torch.randn(1000, 1000, device=device)
+    start = time.time()
+    c = torch.matmul(a, b)
+    elapsed = time.time() - start
+    print(f"GPU computation completed in {elapsed:.2f}s")
+    print(f"Result shape: {c.shape}")
+else:
+    print("CUDA not available, using CPU")
+    a = torch.randn(1000, 1000)
+    b = torch.randn(1000, 1000)
+    start = time.time()
+    c = torch.matmul(a, b)
+    elapsed = time.time() - start
+    print(f"CPU computation completed in {elapsed:.2f}s")
+
+print("Job completed successfully!")`);
+      setJobName("PyTorch GPU Test");
+    } catch (error) {
+      console.error("Failed to submit job:", error);
+      alert("Failed to submit job: " + (error as Error).message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="jobs-page">
+      <PageIntro
+        eyebrow="WORKLOAD QUEUE"
+        title="Jobs"
+        text="Every workload below is labeled demo data and comes from the simulated runtime interface."
+        action={
+          <>
+            <span className="runtime-pill"><span className="status-dot" /> Runtime connected</span>
+            <button className="primary-button" onClick={() => setShowSubmitModal(true)}>
+              <Zap size={14} /> Submit Job
+            </button>
+          </>
+        }
+      />
+      <div className="panel table-panel">
+        <div className="tabs">
+          {tabs.map(([id, label]) => <button key={id} className={filter === id ? "active" : ""} onClick={() => setFilter(id)}>{label}<span>{id === "all" ? jobs.length : jobs.filter((job) => job.status === id).length}</span></button>)}
+        </div>
+        <div className="table-head"><span>Workload</span><span>Status</span><span>Allocation</span><span>Progress</span><span>Earnings</span><span /></div>
+        {filtered.length === 0 ? <EmptyState icon={<Square size={19} />} title="No jobs in this view" text="The simulated runtime has no matching workloads." /> : filtered.map((job) => <button className="table-row" key={job.id} onClick={() => onSelectJob(job)}><span className="job-primary"><strong>{job.name}</strong><small>{job.id} · {job.type}</small></span><span><StatusLabel status={job.status} /></span><span className="table-muted">{job.allocation}</span><span className="table-progress">{job.progress === null ? "—" : <><i style={{ width: `${job.progress}%` }} /><small>{job.progress}%</small></>}</span><span className="table-earnings">{formatCurrency(job.earnings)}<small>Estimated</small></span><ArrowRight size={15} /></button>)}
+      </div>
+      {showSubmitModal && (
+        <div className="modal-backdrop" onClick={() => setShowSubmitModal(false)}>
+          <section className="job-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <p className="eyebrow">SUBMIT NEW JOB</p>
+                <h2>Execute Python Script</h2>
+              </div>
+              <button className="icon-button" onClick={() => setShowSubmitModal(false)} title="Close"><X size={18} /></button>
+            </div>
+            <div className="modal-body" style={{padding: "20px", display: "grid", gap: "16px", maxHeight: "70vh", overflow: "auto"}}>
+              <label style={{display: "grid", gap: "8px"}}>
+                <strong>Job Name</strong>
+                <input type="text" value={jobName} onChange={(e) => setJobName(e.target.value)} style={{padding: "8px", borderRadius: "6px", border: "1px solid var(--line)", background: "var(--panel)", color: "var(--text)"}} />
+              </label>
+              <label style={{display: "grid", gap: "8px"}}>
+                <strong>Payout Amount (USD)</strong>
+                <input type="number" step="0.01" min="0" value={payoutAmount} onChange={(e) => setPayoutAmount(Number(e.target.value))} style={{padding: "8px", borderRadius: "6px", border: "1px solid var(--line)", background: "var(--panel)", color: "var(--text)"}} />
+              </label>
+              <label className="toggle-row" style={{marginTop: "8px"}}>
+                <span><strong>Enable GPU</strong><small>Run with CUDA if available</small></span>
+                <input type="checkbox" checked={gpuEnabled} onChange={(e) => setGpuEnabled(e.target.checked)} />
+              </label>
+              <label style={{display: "grid", gap: "8px"}}>
+                <strong>Python Script</strong>
+                <textarea
+                  value={script}
+                  onChange={(e) => setScript(e.target.value)}
+                  rows={20}
+                  style={{padding: "12px", borderRadius: "6px", border: "1px solid var(--line)", background: "#0d1117", color: "#e6edf3", fontFamily: "monospace", fontSize: "12px", lineHeight: "1.5", resize: "vertical"}}
+                  spellCheck={false}
+                />
+              </label>
+              <div style={{display: "flex", gap: "12px", justifyContent: "flex-end", marginTop: "8px"}}>
+                <button className="secondary-button" onClick={() => setShowSubmitModal(false)}>Cancel</button>
+                <button className="primary-button" onClick={handleSubmitJob} disabled={submitting}>
+                  {submitting ? <><RefreshCw size={14} className="spin" /> Submitting...</> : <>Submit Job <ArrowRight size={14} /></>}
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+    </div>
+  );
 }
 function StatusLabel({ status }: { status: JobStatus }) { return <span className={`status-label ${status}`}><span className="status-dot" />{status[0].toUpperCase() + status.slice(1)}</span>; }
 
@@ -251,7 +486,7 @@ function EarningCard({ label, value, detail }: { label: string; value: number; d
 
 function ActivityPage({ events }: { events: ActivityEvent[] }) { const [filter, setFilter] = useState<"all" | ActivityCategory>("all"); const visible = filter === "all" ? events : events.filter((event) => event.category === filter); return <div className="activity-page"><PageIntro eyebrow="AUDIT TRAIL" title="Activity" text="A clear local history of connection, sharing, job, settings, and earnings events." action={<button className="outline-button"><Bell size={14} /> Notification settings</button>} /><div className="activity-toolbar"><div className="filter-pills">{(["all", "sharing", "job", "settings", "earnings", "system"] as const).map((item) => <button key={item} className={filter === item ? "active" : ""} onClick={() => setFilter(item)}>{item === "all" ? "All events" : item[0].toUpperCase() + item.slice(1)}</button>)}</div><span className="muted-note">{visible.length} events</span></div><div className="activity-list">{visible.map((event) => <div className="activity-item" key={event.id}><span className={`activity-icon ${event.tone}`}><Activity size={16} /></span><div><strong>{event.title}</strong><p>{event.detail}</p><small>{event.time} · {event.category}</small></div><ChevronDown size={15} /></div>)}</div></div>; }
 
-function Settings({ preferences, onSave, onNavigate }: { preferences: PersistedPreferences; onSave: (next: PersistedPreferences) => void; onNavigate: (page: Page) => void }) { const [draft, setDraft] = useState(preferences); const dirty = JSON.stringify(draft) !== JSON.stringify(preferences); return <div className="settings-page"><PageIntro eyebrow="PREFERENCES & DIAGNOSTICS" title="Settings" text="Manage host behavior, local preferences, and the connection boundary." action={dirty ? <button className="primary-button" onClick={() => onSave(draft)}><Check size={15} /> Save settings</button> : <span className="saved-label"><Check size={14} /> Saved</span>} /><div className="settings-grid"><section className="panel settings-panel"><PanelTitle icon={<Power size={16} />} title="General" /><Toggle label="Start sharing automatically" description="Start the simulated provider when the app opens." value={draft.sharingState === "working"} onChange={(value) => setDraft({ ...draft, sharingState: value ? "working" : "ready" })} /><Toggle label="Pause when fullscreen app is detected" description="Best-effort heuristic; this is not a measurement of user intent." value={draft.resources.pauseOnFullscreen} onChange={(value) => setDraft({ ...draft, resources: { ...draft.resources, pauseOnFullscreen: value } })} /><div className="setting-line"><span><strong>Theme</strong><small>Dark theme is currently the only supported theme.</small></span><span className="panel-badge">Dark</span></div></section><section className="panel settings-panel"><PanelTitle icon={<Thermometer size={16} />} title="Temperature limits" /><RangeField label="Maximum GPU temperature" description="New jobs stop when this limit is reached. Resume has a 5°C hysteresis margin." value={draft.resources.maxGpuTemp} min={65} max={90} suffix="°C" onChange={(value) => setDraft({ ...draft, resources: { ...draft.resources, maxGpuTemp: value } })} /><RangeField label="Maximum CPU temperature" description="Unavailable sensors are not enforced and are shown as unavailable." value={draft.resources.maxCpuTemp} min={70} max={100} suffix="°C" onChange={(value) => setDraft({ ...draft, resources: { ...draft.resources, maxCpuTemp: value } })} /></section><section className="panel settings-panel"><PanelTitle icon={<Wifi size={16} />} title="Network & connection" badge="Demo only" /><div className="connection-detail"><span className="status-dot" /><div><strong>Local demo provider</strong><small>Backend connection is not configured.</small></div><span className="unavailable-label">Unavailable</span></div><p className="settings-note">{unavailableBackendMessage}</p><button className="outline-button" onClick={() => onNavigate("activity")}><Activity size={14} /> View connection activity</button></section><section className="panel settings-panel"><PanelTitle icon={<ShieldCheck size={16} />} title="Diagnostics" /><div className="diagnostic-row"><span><Check size={15} /> Frontend demo provider</span><strong>Healthy</strong></div><div className="diagnostic-row"><span><AlertTriangle size={15} /> Native hardware metrics</span><strong className="amber-text">Pending Phase 2</strong></div><div className="diagnostic-row"><span><AlertTriangle size={15} /> Backend services</span><strong className="amber-text">Unavailable</strong></div><button className="outline-button">Export diagnostics <ArrowRight size={14} /></button></section></div></div>; }
+function Settings({ preferences, onSave, onNavigate, hardwareCheck, onReverifyHardware, verifyingHardware }: { preferences: PersistedPreferences; onSave: (next: PersistedPreferences) => void; onNavigate: (page: Page) => void; hardwareCheck: { matching: boolean; current: HardwareFingerprint | null; stored: string | null } | null; onReverifyHardware: () => void; verifyingHardware: boolean }) { const [draft, setDraft] = useState(preferences); const dirty = JSON.stringify(draft) !== JSON.stringify(preferences); return <div className="settings-page"><PageIntro eyebrow="PREFERENCES & DIAGNOSTICS" title="Settings" text="Manage host behavior, local preferences, and the connection boundary." action={dirty ? <button className="primary-button" onClick={() => onSave(draft)}><Check size={15} /> Save settings</button> : <span className="saved-label"><Check size={14} /> Saved</span>} /><div className="settings-grid"><section className="panel settings-panel"><PanelTitle icon={<Power size={16} />} title="General" /><Toggle label="Start sharing automatically" description="Start the simulated provider when the app opens." value={draft.sharingState === "working"} onChange={(value) => setDraft({ ...draft, sharingState: value ? "working" : "ready" })} /><Toggle label="Pause when fullscreen app is detected" description="Best-effort heuristic; this is not a measurement of user intent." value={draft.resources.pauseOnFullscreen} onChange={(value) => setDraft({ ...draft, resources: { ...draft.resources, pauseOnFullscreen: value } })} /><div className="setting-line"><span><strong>Theme</strong><small>Dark theme is currently the only supported theme.</small></span><span className="panel-badge">Dark</span></div></section><section className="panel settings-panel"><PanelTitle icon={<Thermometer size={16} />} title="Temperature limits" /><RangeField label="Maximum GPU temperature" description="New jobs stop when this limit is reached. Resume has a 5°C hysteresis margin." value={draft.resources.maxGpuTemp} min={65} max={90} suffix="°C" onChange={(value) => setDraft({ ...draft, resources: { ...draft.resources, maxGpuTemp: value } })} /><RangeField label="Maximum CPU temperature" description="Unavailable sensors are not enforced and are shown as unavailable." value={draft.resources.maxCpuTemp} min={70} max={100} suffix="°C" onChange={(value) => setDraft({ ...draft, resources: { ...draft.resources, maxCpuTemp: value } })} /></section><section className="panel settings-panel"><PanelTitle icon={<Wifi size={16} />} title="Network & connection" badge="Demo only" /><div className="connection-detail"><span className="status-dot" /><div><strong>Local demo provider</strong><small>Backend connection is not configured.</small></div><span className="unavailable-label">Unavailable</span></div><p className="settings-note">{unavailableBackendMessage}</p><button className="outline-button" onClick={() => onNavigate("activity")}><Activity size={14} /> View connection activity</button></section><section className="panel settings-panel"><PanelTitle icon={<ShieldCheck size={16} />} title="Diagnostics" /><div className="diagnostic-row"><span><Check size={15} /> Frontend demo provider</span><strong>Healthy</strong></div><div className="diagnostic-row"><span><AlertTriangle size={15} /> Native hardware metrics</span><strong className="amber-text">Pending Phase 2</strong></div><div className="diagnostic-row"><span><AlertTriangle size={15} /> Backend services</span><strong className="amber-text">Unavailable</strong></div><button className="outline-button">Export diagnostics <ArrowRight size={14} /></button></section><section className="panel settings-panel"><PanelTitle icon={<RefreshCw size={16} />} title="Hardware Verification" /><div className="diagnostic-row"><span><RefreshCw size={15} /> Hardware fingerprint</span><strong>{hardwareCheck?.matching ? "Matches" : hardwareCheck ? "MISMATCH" : "Checking..."}</strong></div>{hardwareCheck && !hardwareCheck.matching && <div className="settings-note" style={{color: "#f59e0b"}}><AlertTriangle size={14} /><span> Hardware has changed since last verification. Sharing will be blocked until re-verified.</span></div>}<button className="outline-button" onClick={onReverifyHardware} disabled={verifyingHardware}><RefreshCw size={14} className={verifyingHardware ? "spin" : ""} /> {verifyingHardware ? "Verifying..." : "Re-verify Hardware"}</button></section></div></div>; }
 
 function EmptyState({ icon, title, text }: { icon: React.ReactNode; title: string; text: string }) { return <div className="empty-state"><span className="empty-icon">{icon}</span><strong>{title}</strong><p>{text}</p></div>; }
 function JobModal({ job, onClose }: { job: Job; onClose: () => void }) { return <div className="modal-backdrop" onClick={onClose}><section className="job-modal" onClick={(event) => event.stopPropagation()}><div className="modal-header"><div><p className="eyebrow">JOB DETAIL · DEMO DATA</p><h2>{job.name}</h2></div><button className="icon-button" onClick={onClose} title="Close"><X size={18} /></button></div><div className="modal-status"><StatusLabel status={job.status} /><span>{job.id}</span></div><p className="modal-copy">{job.detail}</p><div className="modal-grid"><SummaryRow label="Workload type" value={job.type} /><SummaryRow label="Assigned resources" value={job.allocation} /><SummaryRow label="Started" value={job.startedAt} /><SummaryRow label="Runtime" value={job.runtime} /><SummaryRow label="Progress" value={job.progress === null ? "Not reported" : `${job.progress}%`} /><SummaryRow label="Earnings" value={`${formatCurrency(job.earnings)} estimated`} /></div><div className="notice"><CircleHelp size={16} /><span>Cancellation and runtime logs will connect to the WorkloadRuntime interface in a later phase.</span></div><button className="secondary-button full" onClick={onClose}>Close details</button></section></div>; }
