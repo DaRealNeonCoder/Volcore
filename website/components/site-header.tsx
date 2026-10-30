@@ -40,7 +40,7 @@ export function SiteHeader() {
             <div className="relative">
               <button
                 type="button"
-                className="group flex items-center gap-2 rounded-full bg-[#3046ff] px-4 py-2 text-[12px] font-medium text-white transition hover:bg-[#4156ff]"
+                className="group flex items-center gap-2 rounded-full bg-[var(--volcano)] px-4 py-2 text-[12px] font-medium text-white transition hover:bg-[var(--volcano-bright)]"
                 onClick={() => setOpen(!open)}
               >
                 <CircleUserRound size={13} />
@@ -82,7 +82,7 @@ export function SiteHeader() {
               Sign in
             </Link>
           )}
-          <Link href="/marketplace" className="group flex items-center gap-2 rounded-full bg-[#3046ff] px-4 py-2 text-[12px] font-medium text-white transition hover:bg-[#4156ff]">
+          <Link href="/marketplace" className="group flex items-center gap-2 rounded-full bg-[var(--volcano)] px-4 py-2 text-[12px] font-medium text-white transition hover:bg-[var(--volcano-bright)]">
             Explore compute
             <ArrowUpRight size={13} className="transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
           </Link>
@@ -105,7 +105,7 @@ export function SiteHeader() {
           <div className="mt-3 grid grid-cols-2 gap-2 border-t border-white/10 pt-3">
             {session?.user ? (
               <>
-                <Link href="/dashboard" onClick={() => setOpen(false)} className="flex items-center justify-center gap-2 rounded-xl bg-[#3046ff] px-3 py-3 text-sm font-medium text-white">
+                <Link href="/dashboard" onClick={() => setOpen(false)} className="flex items-center justify-center gap-2 rounded-xl bg-[var(--volcano)] px-3 py-3 text-sm font-medium text-white">
                   <CircleUserRound size={16} /> Dashboard
                 </Link>
                 <Link href="/provider" onClick={() => setOpen(false)} className="flex items-center justify-center gap-2 rounded-xl border border-white/10 px-3 py-3 text-sm text-white hover:bg-white/5">
@@ -117,7 +117,7 @@ export function SiteHeader() {
                 <Link href="/login" onClick={() => setOpen(false)} className="flex items-center justify-center gap-2 rounded-xl border border-white/10 px-3 py-3 text-sm text-white">
                   <CircleUserRound size={16} /> Sign in
                 </Link>
-                <Link href="/marketplace" onClick={() => setOpen(false)} className="flex items-center justify-center rounded-xl bg-[#3046ff] px-3 py-3 text-sm font-medium text-white">
+                <Link href="/marketplace" onClick={() => setOpen(false)} className="flex items-center justify-center rounded-xl bg-[var(--volcano)] px-3 py-3 text-sm font-medium text-white">
                   Explore
                 </Link>
               </>

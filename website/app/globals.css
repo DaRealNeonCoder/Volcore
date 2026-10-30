@@ -7,8 +7,11 @@
   --line: rgba(255, 255, 255, 0.1);
   --muted: #92939f;
   --foreground: #f3f4f7;
-  --blue: #3046ff;
-  --blue-bright: #4057ff;
+  --volcano: #e85d3a;
+  --volcano-bright: #f0704e;
+  --volcano-muted: #c84a2e;
+  --volcano-glow: rgba(232, 93, 58, 0.35);
+  --volcano-soft: rgba(232, 93, 58, 0.12);
 }
 
 * {
@@ -18,7 +21,7 @@
 html {
   background: var(--background);
   scroll-behavior: smooth;
-  scrollbar-color: var(--blue) var(--background);
+  scrollbar-color: var(--volcano) var(--background);
   scrollbar-width: thin;
 }
 
@@ -43,11 +46,11 @@ body {
 ::-webkit-scrollbar-thumb {
   border: 2px solid var(--background);
   border-radius: 999px;
-  background: #2638c9;
+  background: var(--volcano-muted);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--blue-bright);
+  background: var(--volcano-bright);
 }
 
 a {
@@ -62,7 +65,7 @@ select {
 }
 
 ::selection {
-  background: rgba(64, 87, 255, 0.45);
+  background: var(--volcano-glow);
   color: white;
 }
 
@@ -96,8 +99,8 @@ select {
   inset: 0 0 auto;
   height: 2px;
   overflow: hidden;
-  background: rgba(48, 70, 255, 0.12);
-  box-shadow: 0 0 18px rgba(48, 70, 255, 0.14);
+  background: var(--volcano-soft);
+  box-shadow: 0 0 18px var(--volcano-glow);
 }
 
 .loading-line::after {
@@ -107,8 +110,8 @@ select {
   width: 32%;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, transparent, #7180ff 45%, #c1c7ff 50%, #7180ff 55%, transparent);
-  box-shadow: 0 0 12px rgba(113, 128, 255, 0.75);
+  background: linear-gradient(90deg, transparent, #f08a75 45%, #f5b8a8 50%, #f08a75 55%, transparent);
+  box-shadow: 0 0 12px rgba(240, 138, 117, 0.75);
   content: "";
   animation: loading-line-sweep 900ms cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }

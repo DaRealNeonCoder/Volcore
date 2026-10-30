@@ -14,10 +14,10 @@ export default function DownloadPage() {
 
       <main className="bg-[#0c0d12] px-6 py-14 sm:px-10 lg:px-12 lg:py-20">
         <div className="mx-auto grid max-w-[1240px] gap-4 lg:grid-cols-[1.15fr_0.85fr]">
-          <section className="relative overflow-hidden rounded-3xl border border-[#4d5fff]/40 bg-[#1a2257] p-7 sm:p-10">
+          <section className="relative overflow-hidden rounded-3xl border border-[var(--volcano)]/40 bg-[#2a1510] p-7 sm:p-10">
             <div className="absolute -right-24 -top-28 h-72 w-72 rounded-full border-[44px] border-white/10" />
             <div className="relative">
-              <div className="mb-10 flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-[#1d2a83]">
+              <div className="mb-10 flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-[var(--volcano)]">
                 <Monitor size={23} />
               </div>
               <p className="text-[10px] uppercase tracking-[0.18em] text-white/60">Available now</p>
@@ -29,7 +29,7 @@ export default function DownloadPage() {
                 href={WINDOWS_RELEASES_URL}
                 target="_blank"
                 rel="noreferrer"
-                className="group mt-8 inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-sm font-medium text-[#2537c9] transition hover:bg-[#e6e9ff]"
+                className="group mt-8 inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-sm font-medium text-[var(--volcano)] transition hover:bg-[var(--volcano)]/10"
               >
                 <Download size={16} />
                 Download for Windows
@@ -40,18 +40,18 @@ export default function DownloadPage() {
           </section>
 
           <section className="rounded-3xl border border-white/10 bg-[#15161d] p-7 sm:p-10">
-            <p className="text-[10px] uppercase tracking-[0.18em] text-[#7180ff]">System details</p>
+            <p className="text-[10px] uppercase tracking-[0.18em] text-[var(--volcano-bright)]">System details</p>
             <h2 className="mt-3 text-2xl font-medium text-white">Ready for your Windows machine.</h2>
             <div className="mt-8 divide-y divide-white/10">
               <div className="flex items-start gap-3 py-4 first:pt-0">
-                <Monitor size={17} className="mt-0.5 shrink-0 text-[#7180ff]" />
+                <Monitor size={17} className="mt-0.5 shrink-0 text-[var(--volcano-bright)]" />
                 <div>
                   <p className="text-sm font-medium text-white">Windows 10 or Windows 11</p>
                   <p className="mt-1 text-xs leading-5 text-[#858691]">Built for modern Windows desktops and laptops.</p>
                 </div>
               </div>
               <div className="flex items-start gap-3 py-4">
-                <ShieldCheck size={17} className="mt-0.5 shrink-0 text-[#7180ff]" />
+                <ShieldCheck size={17} className="mt-0.5 shrink-0 text-[var(--volcano-bright)]" />
                 <div>
                   <p className="text-sm font-medium text-white">x64 desktop build</p>
                   <p className="mt-1 text-xs leading-5 text-[#858691]">The current host release targets 64-bit Windows systems.</p>
@@ -74,7 +74,7 @@ export default function DownloadPage() {
               <p className="text-sm font-medium text-white">Looking for the source?</p>
               <p className="mt-1 text-sm text-[#858691]">Follow the project releases to see new builds and changelog notes.</p>
             </div>
-            <a href={WINDOWS_RELEASES_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 text-sm text-[#aeb6ff] transition hover:text-white">
+            <a href={WINDOWS_RELEASES_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 text-sm text-[var(--volcano-bright)] transition hover:text-white">
               View releases <ArrowUpRight size={15} />
             </a>
           </div>

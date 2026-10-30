@@ -35,7 +35,7 @@ export default function LoginPage() {
         <Link href="/" className="inline-flex items-center gap-2 text-xs text-[#858691] hover:text-white">
           <ArrowLeft size={14} /> Back home
         </Link>
-        <div className="mt-10 grid h-12 w-12 place-items-center rounded-2xl bg-[#3046ff]/15 text-[#8490ff]">
+        <div className="mt-10 grid h-12 w-12 place-items-center rounded-2xl bg-[var(--volcano)]/15 text-[var(--volcano-bright)]">
           <CircleUserRound size={22} />
         </div>
         <h1 className="display-font mt-6 text-4xl font-medium text-white">Welcome to Volcore.</h1>
@@ -45,7 +45,7 @@ export default function LoginPage() {
           type="button"
           onClick={handleGoogleSignIn}
           disabled={isSigningIn}
-          className="mt-8 flex w-full items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-medium text-[#171821] transition hover:bg-[#e9eaff] disabled:cursor-wait disabled:opacity-60"
+          className="mt-8 flex w-full items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-medium text-[#171821] transition hover:bg-[var(--volcano)]/10 disabled:cursor-wait disabled:opacity-60"
         >
           {isSigningIn ? <LoaderCircle size={17} className="animate-spin" /> : null}
           {isSigningIn ? "Connecting to Google…" : "Continue with Google"}
@@ -53,7 +53,7 @@ export default function LoginPage() {
 
         {error ? <p role="alert" className="mt-4 rounded-xl border border-red-300/20 bg-red-300/5 px-4 py-3 text-xs leading-5 text-red-100">{error}</p> : null}
 
-        <Link href="/marketplace" className="mt-5 block text-center text-xs text-[#8c99ff] hover:text-white">
+        <Link href="/marketplace" className="mt-5 block text-center text-xs text-[var(--volcano-bright)] hover:text-white">
           Continue browsing the marketplace
         </Link>
       </div>

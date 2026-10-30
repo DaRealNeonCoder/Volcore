@@ -13,12 +13,12 @@ export function PageIntro({ eyebrow, title, description, action }: PageIntroProp
     <section className="relative overflow-hidden border-b border-white/10 bg-[#111217] px-6 pb-16 pt-36 sm:px-10 lg:px-12 lg:pb-20">
       <div className="grid-fade pointer-events-none absolute inset-0 opacity-40" />
       <div className="relative mx-auto max-w-[1240px]">
-        <p className="mb-4 text-[10px] uppercase tracking-[0.2em] text-[#7180ff]">{eyebrow}</p>
+        <p className="mb-4 text-[10px] uppercase tracking-[0.2em] text-[var(--volcano-bright)]">{eyebrow}</p>
         <div className="max-w-3xl">
           <h1 className="display-font text-5xl font-medium leading-[0.98] text-white sm:text-7xl">{title}</h1>
           <p className="mt-6 max-w-2xl text-base leading-7 text-[#9798a4] sm:text-lg">{description}</p>
           {action ? (
-            <Link href={action.href} className="group mt-8 inline-flex items-center gap-2 rounded-full bg-[#3046ff] px-5 py-3 text-sm font-medium text-white transition hover:bg-[#4057ff]">
+            <Link href={action.href} className="group mt-8 inline-flex items-center gap-2 rounded-full bg-[var(--volcano)] px-5 py-3 text-sm font-medium text-white transition hover:bg-[var(--volcano-bright)]">
               {action.label}<ArrowRight size={15} className="transition-transform group-hover:translate-x-0.5" />
             </Link>
           ) : null}
