@@ -43,7 +43,7 @@ export interface UpdateService {
 }
 
 export interface SimulatedProvider {
-  readonly mode: "demo";
+  readonly mode: "demo" | "real";
   readonly account: AccountService;
   readonly host: HostService;
   readonly jobs: JobService;

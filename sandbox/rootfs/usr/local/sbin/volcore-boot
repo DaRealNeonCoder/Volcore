@@ -1,0 +1,52 @@
+#!/bin/sh
+# Runs as root each time WSL starts the Volcore distro ([boot] command in
+# /etc/wsl.conf). Keeps startup cheap: firewall, dirs, GPU spec, done.
+
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+
+mkdir -p /run/volcore/jobs /var/lib/volcore
+chmod 700 /run/volcore /run/volcore/jobs /var/lib/volcore
+rm -f /run/volcore/ready
+
+# Leftovers from a crash or forced shutdown: never resume a half-run job.
+for c in $(podman ps -aq --filter label=volcore.job 2>/dev/null); do
+	podman rm -f -t 0 "$c" >/dev/null 2>&1
+done
+
+# Jobs must not read the kernel log (it can reveal host details). Standard
+# Debian/Ubuntu hardening default.
+sysctl -qw kernel.dmesg_restrict=1 2>/dev/null
+
+# Egress firewall. If it cannot load, egress jobs are refused by volcore-run
+# (jobs without network still work).
+nft -f /etc/volcore/firewall.nft >/dev/null 2>&1
+
+# GPU: WSL exposes the host GPU through /dev/dxg. Generate the CDI spec that
+# lets podman hand exactly that device (and the matching driver libraries)
+# to a GPU job.
+#
+# NVIDIA's CDI hooks rely on pivot_root, which WSL's root mount does not
+# allow, so the spec is generated without hooks and we add the two things the
+# hooks would have done: make WSL's GPU user-space libraries (libcuda etc.)
+# loadable and put nvidia-smi on the PATH. Both are read-only bind mounts of
+# what WSL already exposes to every distro.
+if [ -e /dev/dxg ] && [ -d /usr/lib/wsl/lib ] && command -v nvidia-ctk >/dev/null 2>&1; then
+	mkdir -p /etc/cdi
+	# Build outside /etc/cdi so podman never loads a half-edited spec.
+	spec=/run/volcore/nvidia-cdi.yaml
+	if nvidia-ctk cdi generate --mode=wsl --disable-hook=all --output="$spec" >/dev/null 2>&1 \
+		&& grep -q '^        - NVIDIA_VISIBLE_DEVICES=void$' "$spec" \
+		&& grep -q '^    mounts:$' "$spec"; then
+		sed -i \
+			-e 's#^\(        - NVIDIA_VISIBLE_DEVICES=void\)$#\1\n        - LD_LIBRARY_PATH=/usr/lib/wsl/lib#' \
+			-e 's#^    mounts:$#    mounts:\n        - hostPath: /usr/lib/wsl/lib\n          containerPath: /usr/lib/wsl/lib\n          options: [ro, nosuid, nodev, rbind]\n        - hostPath: /usr/lib/wsl/lib/nvidia-smi\n          containerPath: /usr/bin/nvidia-smi\n          options: [ro, nosuid, nodev, bind]#' \
+			"$spec"
+		mv "$spec" /etc/cdi/nvidia.yaml
+	else
+		rm -f "$spec" /etc/cdi/nvidia.yaml
+	fi
+fi
+
+date -u +%Y-%m-%dT%H:%M:%SZ >/run/volcore/ready
+exit 0

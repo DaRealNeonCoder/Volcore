@@ -39,11 +39,18 @@
 - [ ] Add WebRTC or similar for job communication
 - [ ] Implement escrow/billing system
 
-## Phase 3: Security & Polish (Future)
-- [ ] Authentication/authorization
-- [ ] Job sandboxing (containers/VMs)
-- [ ] Payment processing
-- [ ] Reputation system
+## Phase 3: Security & Polish
+- [x] Job sandboxing: dedicated WSL2 VM + hardened podman containers (see SECURITY.md)
+- [x] Ed25519-signed job manifests, digest-pinned images, replay protection
+- [x] Provider authentication (per-machine secret in Windows Credential Manager)
+- [x] Renter endpoints scoped per renter (website backend only)
+- [x] Egress firewall (no host/LAN/metadata/SMTP), resource limits, RAM-only scratch
+- [x] Tamper detection, quarantine and payout hold; trust score and tiers
+- [ ] Website backend: call /api/renter/* with VOLCORE_INTERNAL_API_KEY for signed-in users
+- [ ] Move server state to a database before scaling past one instance
+- [ ] Verified tier onboarding (vetted datacenter partners)
+- [ ] Payment processing for payouts
+- [ ] Job output files (beyond stdout/stderr)
 
 ---
 

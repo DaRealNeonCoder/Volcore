@@ -1,0 +1,273 @@
+#!/bin/sh
+# volcore-run: the only entry point the Volcore desktop app uses inside the
+# sandbox VM. Every job goes through `volcore-run run`, so this file is the
+# single place where container hardening is defined.
+#
+# The desktop app validates every argument before calling this script; the
+# checks here are a second line of defence, not the only one.
+
+set -eu
+umask 077
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C
+
+RUNNER_VERSION=1
+STATE_DIR=/var/lib/volcore
+JOBS_DIR=/run/volcore/jobs
+TAMPER_LOG=$STATE_DIR/tamper.log
+EGRESS_NET=volcore-egress
+EGRESS_IF=vcjobs0
+EGRESS_SUBNET=10.213.0.0/24
+
+# Files whose hashes the desktop app compares against the values it was
+# built with. Keep in sync with sandbox/tracked-files.txt.
+TRACKED_FILES="
+/usr/local/sbin/volcore-run
+/usr/local/sbin/volcore-boot
+/etc/wsl.conf
+/etc/volcore/firewall.nft
+/etc/containers/containers.conf
+/etc/containers/registries.conf
+/etc/containers/policy.json
+/etc/profile.d/00-volcore-guard.sh
+/etc/bash.bashrc
+"
+
+die() { echo "volcore: $*" >&2; exit 64; }
+
+# --- validators (allow-lists only) ------------------------------------------
+
+is_uint() { case $1 in ''|*[!0-9]*) return 1;; esac; [ ${#1} -le 9 ]; }
+
+in_range() { is_uint "$1" && [ "$1" -ge "$2" ] && [ "$1" -le "$3" ]; }
+
+valid_job_id() {
+	case $1 in ''|*[!A-Za-z0-9-]*) return 1;; esac
+	[ ${#1} -ge 8 ] && [ ${#1} -le 64 ]
+}
+
+# registry/path@sha256:<64 hex>, registry must be on the allow-list.
+valid_image() {
+	case $1 in
+		docker.io/*@sha256:*|ghcr.io/*@sha256:*|nvcr.io/*@sha256:*) ;;
+		*) return 1;;
+	esac
+	case $1 in *[!a-z0-9./_:@-]*) return 1;; esac
+	digest=${1##*@sha256:}
+	case $digest in *[!a-f0-9]*) return 1;; esac
+	case $1 in *..*|*//*|*/@*) return 1;; esac
+	[ ${#digest} -eq 64 ] && [ ${#1} -le 255 ]
+}
+
+# --- helpers ----------------------------------------------------------------
+
+record_tamper() {
+	mkdir -p "$STATE_DIR"
+	printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" >>"$TAMPER_LOG"
+	# A job must never keep running while someone is poking around the VM.
+	for c in $(podman ps -q --filter label=volcore.job 2>/dev/null); do
+		podman rm -f -t 0 "$c" >/dev/null 2>&1 || true
+	done
+}
+
+# WSL starts the boot script and our command at the same time when the VM
+# was idle, so give boot up to 60s to finish instead of failing.
+wait_ready() {
+	i=0
+	while [ ! -f /run/volcore/ready ] && [ "$i" -lt 120 ]; do
+		sleep 0.5
+		i=$((i + 1))
+	done
+	[ -f /run/volcore/ready ]
+}
+
+firewall_loaded() { nft list table inet volcore_guard >/dev/null 2>&1; }
+
+ensure_firewall() {
+	firewall_loaded || nft -f /etc/volcore/firewall.nft
+	firewall_loaded
+}
+
+ensure_egress_network() {
+	podman network exists "$EGRESS_NET" 2>/dev/null && return 0
+	podman network create --subnet "$EGRESS_SUBNET" --interface-name "$EGRESS_IF" \
+		--label volcore=1 "$EGRESS_NET" >/dev/null
+}
+
+cleanup_job() {
+	id=$1
+	podman rm -f -t 0 "vc-$id" >/dev/null 2>&1 || true
+	dir=$JOBS_DIR/$id
+	if mountpoint -q "$dir" 2>/dev/null; then umount -l "$dir" 2>/dev/null || true; fi
+	rmdir "$dir" 2>/dev/null || true
+}
+
+# --- subcommands ------------------------------------------------------------
+
+cmd_status() {
+	wait_ready || true
+	echo "version=$RUNNER_VERSION"
+	if [ -f /run/volcore/ready ]; then echo "ready=1"; else echo "ready=0"; fi
+	if firewall_loaded; then echo "firewall=1"; else echo "firewall=0"; fi
+	if [ -e /dev/dxg ] && [ -s /etc/cdi/nvidia.yaml ]; then echo "gpu=1"; else echo "gpu=0"; fi
+	if [ -f "$TAMPER_LOG" ]; then echo "tamper=$(wc -l <"$TAMPER_LOG")"; else echo "tamper=0"; fi
+	echo "running=$(podman ps -q --filter label=volcore.job 2>/dev/null | wc -l)"
+	for f in $TRACKED_FILES; do
+		if [ -f "$f" ]; then
+			echo "hash=$(sha256sum "$f" | cut -d' ' -f1) $f"
+		else
+			echo "hash=missing $f"
+		fi
+	done
+}
+
+cmd_run() {
+	id='' image='' cpus='' mem='' pids='' scratch='' timeout_s='' net='' gpu=''
+	while [ $# -gt 0 ]; do
+		[ $# -ge 2 ] || die "missing value for $1"
+		case $1 in
+			--id) id=$2;;
+			--image) image=$2;;
+			--cpus-milli) cpus=$2;;
+			--memory-mb) mem=$2;;
+			--pids) pids=$2;;
+			--scratch-mb) scratch=$2;;
+			--timeout) timeout_s=$2;;
+			--network) net=$2;;
+			--gpu) gpu=$2;;
+			*) die "unknown option";;
+		esac
+		shift 2
+	done
+
+	valid_job_id "$id" || die "invalid job id"
+	valid_image "$image" || die "image must be an allow-listed registry pinned by sha256 digest"
+	in_range "$cpus" 100 64000 || die "invalid cpus"
+	in_range "$mem" 128 262144 || die "invalid memory"
+	in_range "$pids" 16 4096 || die "invalid pids"
+	in_range "$scratch" 16 65536 || die "invalid scratch size"
+	in_range "$timeout_s" 1 604800 || die "invalid timeout"
+	case $net in none|egress) ;; *) die "invalid network";; esac
+	case $gpu in 0|1) ;; *) die "invalid gpu flag";; esac
+
+	wait_ready || die "sandbox not ready"
+	dir=$JOBS_DIR/$id
+	[ ! -e "$dir" ] || die "job id already used"
+
+	trap 'cleanup_job "$id"' EXIT
+	trap 'exit 143' INT TERM HUP
+
+	# RAM-backed scratch space: renter inputs and anything the job writes
+	# never touch the provider's disk and vanish when the job ends.
+	mkdir -p "$dir"
+	mount -t tmpfs -o "size=${scratch}m,mode=0700,nosuid,nodev" tmpfs "$dir"
+
+	# stdin is a tar built by the desktop app:
+	#   meta/argv.b64  one base64-encoded command argument per line
+	#   meta/env       KEY=VALUE lines (validated by the app)
+	#   work/<name>    renter input files, flat names only
+	# GNU tar also refuses absolute and ".." member names.
+	tar -x -C "$dir" -f - --no-same-owner --no-same-permissions \
+		--no-overwrite-dir --warning=no-unknown-keyword
+	exec </dev/null
+	mkdir -p "$dir/work"
+	for entry in "$dir"/* "$dir"/.[!.]*; do
+		case $entry in
+			"$dir/meta"|"$dir/work"|"$dir/.[!.]*") ;;
+			*) die "unexpected entry in job bundle";;
+		esac
+	done
+	[ -s "$dir/meta/argv.b64" ] || die "job has no command"
+	[ -f "$dir/meta/env" ] || : >"$dir/meta/env"
+	if grep -Evq '^[A-Z_][A-Z0-9_]{0,63}=' "$dir/meta/env"; then
+		die "invalid env entry"
+	fi
+
+	# Rebuild the command as positional parameters. The trailing "x" keeps
+	# any trailing newlines in an argument intact.
+	set --
+	while IFS= read -r line || [ -n "$line" ]; do
+		arg=$(printf '%s' "$line" | base64 -d && echo x) || die "bad command encoding"
+		set -- "$@" "${arg%x}"
+	done <"$dir/meta/argv.b64"
+	[ $# -ge 1 ] && [ $# -le 256 ] || die "command must have 1-256 arguments"
+
+	net_args="--network=none"
+	if [ "$net" = egress ]; then
+		ensure_firewall || die "egress firewall could not be loaded; refusing network access"
+		ensure_egress_network || die "could not create egress network"
+		net_args="--network=$EGRESS_NET"
+	fi
+
+	gpu_args=''
+	if [ "$gpu" = 1 ]; then
+		[ -e /dev/dxg ] && [ -s /etc/cdi/nvidia.yaml ] || die "GPU requested but not available"
+		gpu_args="--device=nvidia.com/gpu=all"
+	fi
+
+	# Shared memory for data loaders: a quarter of the memory limit, max 2 GiB.
+	shm=$((mem / 4)); [ "$shm" -le 2048 ] || shm=2048; [ "$shm" -ge 64 ] || shm=64
+	cpus_dec=$(printf '%d.%03d' $((cpus / 1000)) $((cpus % 1000)))
+
+	if ! podman image exists "$image"; then
+		timeout --kill-after=10 900 podman pull --quiet "$image" >/dev/null || die "image pull failed"
+	fi
+
+	set +e
+	# shellcheck disable=SC2086  # word splitting of net_args/gpu_args is intended
+	timeout --signal=TERM --kill-after=15 "$timeout_s" podman run \
+		--rm --name "vc-$id" --label "volcore.job=$id" \
+		--pull=never \
+		--userns=auto \
+		--cap-drop=all \
+		--security-opt=no-new-privileges \
+		--security-opt=seccomp=/usr/share/containers/seccomp.json \
+		--read-only --read-only-tmpfs=true \
+		--tmpfs=/tmp:rw,nosuid,nodev,size=${scratch}m \
+		--volume="$dir/work:/work:rw,U,nosuid,nodev" \
+		--workdir=/work \
+		--env-file="$dir/meta/env" \
+		--memory="${mem}m" --memory-swap="${mem}m" \
+		--cpus="$cpus_dec" \
+		--pids-limit="$pids" \
+		--shm-size="${shm}m" \
+		--ulimit=nofile=8192:8192 --ulimit=core=0 \
+		--oom-score-adj=1000 \
+		--init \
+		--hostname=job \
+		--log-driver=passthrough \
+		--stop-timeout=5 \
+		$net_args $gpu_args \
+		"$image" "$@"
+	rc=$?
+	set -e
+
+	case $rc in
+		124) echo "volcore: job stopped: time limit reached" >&2;;
+		137) echo "volcore: job killed (memory limit or stopped)" >&2;;
+	esac
+	exit "$rc"
+}
+
+cmd_kill() {
+	valid_job_id "${1:-}" || die "invalid job id"
+	cleanup_job "$1"
+}
+
+cmd_gc() {
+	# Keep the VM disk small: drop images nobody used for a week.
+	podman image prune -a -f --filter until=168h >/dev/null 2>&1 || true
+	podman container prune -f >/dev/null 2>&1 || true
+}
+
+case ${1:-} in
+	status) shift; cmd_status "$@";;
+	run) shift; cmd_run "$@";;
+	kill) shift; cmd_kill "$@";;
+	gc) shift; cmd_gc "$@";;
+	tamper)
+		shift
+		reason=$(printf '%s' "${1:-unknown}" | tr -cd 'a-z0-9-' | cut -c1-40)
+		record_tamper "$reason";;
+	*) die "usage: volcore-run status|run|kill|gc|tamper";;
+esac

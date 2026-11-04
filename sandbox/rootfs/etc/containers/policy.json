@@ -1,0 +1,14 @@
+{
+  "default": [{ "type": "reject" }],
+  "transports": {
+    "docker": {
+      "docker.io": [{ "type": "insecureAcceptAnything" }],
+      "ghcr.io": [{ "type": "insecureAcceptAnything" }],
+      "nvcr.io": [{ "type": "insecureAcceptAnything" }]
+    },
+    "docker-daemon": { "": [{ "type": "reject" }] },
+    "oci-archive": { "": [{ "type": "reject" }] },
+    "docker-archive": { "": [{ "type": "reject" }] },
+    "dir": { "": [{ "type": "reject" }] }
+  }
+}

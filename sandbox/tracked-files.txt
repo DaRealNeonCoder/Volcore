@@ -1,0 +1,12 @@
+# Files inside the sandbox VM whose SHA-256 the desktop app checks before
+# every job. Paths are relative to sandbox/rootfs and absolute in the VM.
+# Keep in sync with TRACKED_FILES in rootfs/usr/local/sbin/volcore-run.
+usr/local/sbin/volcore-run
+usr/local/sbin/volcore-boot
+etc/wsl.conf
+etc/volcore/firewall.nft
+etc/containers/containers.conf
+etc/containers/registries.conf
+etc/containers/policy.json
+etc/profile.d/00-volcore-guard.sh
+etc/bash.bashrc

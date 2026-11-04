@@ -5,6 +5,9 @@ description = "Volcore Host desktop application"
 authors = ["Volcore"]
 edition = "2021"
 
+[workspace]
+members = ["sandbox-core"]
+
 [lib]
 name = "volcore_host_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
@@ -15,9 +18,12 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sysinfo = { version = "0.35", features = ["system-ext", "disk-ext"] }
+sha2 = "0.10"
+sysinfo = "0.35"
 tauri = { version = "2", features = [] }
 tauri-plugin-store = "2"
+keyring = { version = "3", features = ["windows-native"] }
+volcore-sandbox = { path = "sandbox-core" }
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]

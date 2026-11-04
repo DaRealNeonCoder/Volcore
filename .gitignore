@@ -8,3 +8,9 @@ desktop/node_modules/
 desktop/dist/
 desktop/src-tauri/target/
 desktop/*.tsbuildinfo
+server/node_modules/
+server/data/
+server/.env
+sandbox/dist/
+desktop/src-tauri/resources/volcore-sandbox.tar
+desktop/src-tauri/gen/

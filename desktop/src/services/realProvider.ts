@@ -16,34 +16,35 @@ import type {
   EarningsSnapshot,
 } from "../types";
 import { detectHardware, reverifyHardware, getHardwareFingerprint } from "./hardware";
-import { createJob, startJob, stopJob, getJobStatus, listJobs, Job as TauriJob } from "./jobs";
+import { cancelJob, getJobStatus, listJobs, type Job as TauriJob } from "./jobs";
 
 // Convert Tauri Job to frontend Job type
 function convertJob(tauriJob: TauriJob): Job {
-  const statusMap: Record<string, Job["status"]> = {
-    pending: "queued",
+  const statusMap: Record<TauriJob["status"], Job["status"]> = {
     running: "running",
     completed: "completed",
     failed: "failed",
     cancelled: "cancelled",
   };
+  const image = tauriJob.image.split("@")[0].split("/").slice(-1)[0];
 
   return {
     id: tauriJob.id,
-    name: tauriJob.name,
-    type: tauriJob.gpuEnabled ? "AI inference" : "CPU compute",
-    status: statusMap[tauriJob.status] || "queued",
+    name: `${image} job`,
+    type: tauriJob.gpuEnabled ? "GPU workload" : "CPU workload",
+    status: statusMap[tauriJob.status] ?? "queued",
     startedAt: tauriJob.startedAt ? new Date(tauriJob.startedAt * 1000).toLocaleString() : "Waiting",
     runtime: tauriJob.startedAt && tauriJob.completedAt
       ? formatDuration(tauriJob.completedAt - tauriJob.startedAt)
       : tauriJob.startedAt
         ? formatDuration(Date.now() / 1000 - tauriJob.startedAt)
         : "—",
-    allocation: tauriJob.gpuEnabled ? "GPU · Full VRAM" : `CPU · ${tauriJob.cpuLimit}%`,
-    progress: tauriJob.status === "running" ? 50 : tauriJob.status === "completed" ? 100 : null,
-    earnings: tauriJob.billedAmount,
+    allocation: `${tauriJob.gpuEnabled ? "GPU + " : ""}${tauriJob.cpusMilli / 1000} CPU · ${Math.round(tauriJob.memoryMb / 1024 * 10) / 10} GB`,
+    progress: tauriJob.status === "completed" ? 100 : null,
+    earnings: tauriJob.payoutAmount,
     demo: false,
-    detail: tauriJob.stdout || tauriJob.stderr || "Real workload execution",
+    // Renter output stays private: the host UI shows status, not job output.
+    detail: tauriJob.error ?? (tauriJob.timedOut ? "Stopped at its time limit" : "Sandboxed workload"),
   };
 }
 
@@ -163,21 +164,17 @@ export const realProvider: SimulatedProvider = {
     },
   },
   jobs: {
-    listAvailable: async () => {
-      const jobs = await listJobs();
-      return jobs.filter(j => j.status === "pending").map(convertJob);
-    },
+    // Offers are accepted automatically by the native gate; nothing waits here.
+    listAvailable: async () => [],
     listAssigned: async () => {
       const jobs = await listJobs();
       return jobs.filter(j => j.status === "running").map(convertJob);
     },
-    accept: async (jobId: string) => {
-      await startJob(jobId);
+    accept: async () => {
+      /* offers are verified and started by the native side */
     },
-    decline: async (jobId: string, reason: string) => {
-      // For now, just cancel the job
-      await stopJob(jobId);
-      console.log(`Job ${jobId} declined: ${reason}`);
+    decline: async (jobId: string) => {
+      await cancelJob(jobId);
     },
     reportState: async (jobId: string, state: Job["status"]) => {
       // The Tauri backend manages job state
@@ -189,7 +186,7 @@ export const realProvider: SimulatedProvider = {
       console.log(`Job ${jobId} completed with result: ${result}`);
     },
     requestCancel: async (jobId: string) => {
-      await stopJob(jobId);
+      await cancelJob(jobId);
     },
     history: async () => {
       const jobs = await listJobs();
@@ -211,8 +208,8 @@ export const realProvider: SimulatedProvider = {
         .filter(j => j.status === "completed")
         .map(j => ({
           id: j.id,
-          description: j.name,
-          amount: j.billedAmount,
+          description: `Job ${j.id.slice(0, 8)}`,
+          amount: j.payoutAmount,
           status: "finalized" as const,
         }));
     },

@@ -50,7 +50,7 @@ export interface Job {
   allocation: string;
   progress: number | null;
   earnings: number;
-  demo: true;
+  demo: boolean;
   detail: string;
 }
 

@@ -1,10 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
+/** A job as tracked by the native host. Jobs only exist after the native side
+ *  has verified the server's signature and run them in the sandbox. */
 export interface Job {
   id: string;
-  name: string;
-  script: string;
-  status: "pending" | "running" | "completed" | "failed" | "cancelled";
+  image: string;
+  status: "running" | "completed" | "failed" | "cancelled";
   createdAt: number;
   startedAt: number | null;
   completedAt: number | null;
@@ -12,37 +14,36 @@ export interface Job {
   stderr: string;
   exitCode: number | null;
   gpuEnabled: boolean;
-  cpuLimit: number;
-  memoryLimitMb: number;
+  cpusMilli: number;
+  memoryMb: number;
+  network: "none" | "egress";
   payoutAmount: number;
-  billedAmount: number;
+  timedOut: boolean;
+  outputTruncated: boolean;
+  error: string | null;
 }
 
-export interface CreateJobParams {
-  name: string;
-  script: string;
-  gpuEnabled: boolean;
-  cpuLimit: number;
-  memoryLimitMb: number;
-  payoutAmount: number;
+/** Signed envelope exactly as the server sent it. */
+export interface SignedJobOffer {
+  payload: string;
+  signature: string;
 }
 
-export async function createJob(params: CreateJobParams): Promise<Job> {
-  return await invoke<Job>("create_job", params);
+export interface ProviderPolicy {
+  maxCpusMilli: number;
+  maxMemoryMb: number;
+  maxScratchMb: number;
+  maxTimeoutSecs: number;
+  allowGpu: boolean;
+  allowEgress: boolean;
 }
 
-export async function startJob(jobId: string): Promise<Job> {
-  return await invoke<Job>("start_job", { jobId });
-}
+export const submitJobOffer = (offer: SignedJobOffer) => invoke<Job>("submit_job_offer", { offer });
+export const cancelJob = (jobId: string) => invoke<void>("cancel_job", { jobId });
+export const getJobStatus = (jobId: string) => invoke<Job>("get_job_status", { jobId });
+export const listJobs = () => invoke<Job[]>("list_jobs");
+export const setProviderPolicy = (policy: ProviderPolicy) => invoke<void>("set_provider_policy", { policy });
 
-export async function stopJob(jobId: string): Promise<Job> {
-  return await invoke<Job>("stop_job", { jobId });
-}
-
-export async function getJobStatus(jobId: string): Promise<Job> {
-  return await invoke<Job>("get_job_status", { jobId });
-}
-
-export async function listJobs(): Promise<Job[]> {
-  return await invoke<Job[]>("list_jobs");
+export function onJobFinished(handler: (job: Job) => void): Promise<UnlistenFn> {
+  return listen<Job>("job-finished", (event) => handler(event.payload));
 }

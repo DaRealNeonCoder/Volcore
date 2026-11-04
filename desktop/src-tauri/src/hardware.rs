@@ -1,0 +1,83 @@
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::process::Command;
+use sysinfo::{Disks, System};
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct HardwareInfo {
+    pub cpu_name: String,
+    pub cpu_cores: usize,
+    pub ram_total_gb: f64,
+    pub gpu_name: String,
+    pub gpu_memory_gb: Option<f64>,
+    pub storage_total_gb: f64,
+    pub os: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct HardwareFingerprint {
+    pub fingerprint: String,
+    pub hardware: HardwareInfo,
+}
+
+/// sysinfo has no GPU API; nvidia-smi ships with every NVIDIA driver (and is
+/// what WSL GPU jobs need anyway).
+fn detect_nvidia_gpu() -> Option<(String, f64)> {
+    let mut cmd = Command::new("nvidia-smi");
+    cmd.args(["--query-gpu=name,memory.total", "--format=csv,noheader,nounits"]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let out = cmd.output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let line = text.lines().next()?;
+    let (name, mem_mib) = line.rsplit_once(',')?;
+    Some((name.trim().to_string(), mem_mib.trim().parse::<f64>().ok()? / 1024.0))
+}
+
+pub fn collect() -> HardwareInfo {
+    let mut sys = System::new_all();
+    sys.refresh_all();
+
+    let cpu_name = sys
+        .cpus()
+        .first()
+        .map(|c| c.brand().trim().to_string())
+        .unwrap_or_else(|| "Unknown CPU".into());
+    let cpu_cores = sys.cpus().len();
+    let ram_total_gb = sys.total_memory() as f64 / 1024f64.powi(3);
+    let storage_total_gb = Disks::new_with_refreshed_list()
+        .iter()
+        .map(|d| d.total_space() as f64 / 1024f64.powi(3))
+        .sum();
+    let (gpu_name, gpu_memory_gb) = match detect_nvidia_gpu() {
+        Some((name, mem)) => (name, Some(mem)),
+        None => ("No GPU detected".into(), None),
+    };
+    let os = match (System::name(), System::os_version()) {
+        (Some(n), Some(v)) => format!("{n} {v}"),
+        (Some(n), None) => n,
+        _ => "Unknown".into(),
+    };
+
+    HardwareInfo { cpu_name, cpu_cores, ram_total_gb, gpu_name, gpu_memory_gb, storage_total_gb, os }
+}
+
+pub fn fingerprint(info: &HardwareInfo) -> String {
+    let canonical = format!(
+        "{}|{}|{}|{}|{}|{}|{}",
+        info.cpu_name,
+        info.cpu_cores,
+        info.ram_total_gb as u64,
+        info.gpu_name,
+        info.gpu_memory_gb.unwrap_or(0.0) as u64,
+        info.storage_total_gb as u64,
+        info.os
+    );
+    Sha256::digest(canonical.as_bytes())[..16].iter().map(|b| format!("{b:02x}")).collect()
+}

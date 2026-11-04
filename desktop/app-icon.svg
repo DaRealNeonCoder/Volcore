@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Placeholder Volcore app icon (regenerate with: npx tauri icon app-icon.svg) -->
+  <rect width="1024" height="1024" rx="224" fill="#15161d"/>
+  <path d="M212 772 L432 372 H592 L812 772 Z" fill="#e85d3a"/>
+  <path d="M432 372 H592 L548 452 L512 412 L476 452 Z" fill="#f0704e"/>
+  <circle cx="512" cy="252" r="56" fill="#f0704e" opacity="0.85"/>
+</svg>

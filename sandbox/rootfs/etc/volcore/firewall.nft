@@ -1,0 +1,93 @@
+#!/usr/sbin/nft -f
+# Egress policy for renter containers on the "volcore-egress" network.
+# Jobs with network "none" have no interface at all; this only applies to
+# jobs that were granted outbound internet.
+#
+# Goals:
+#  - jobs can reach the public internet (pull data, call APIs)
+#  - jobs can NOT reach the provider's PC, LAN, router, other jobs, or
+#    cloud metadata endpoints
+#  - jobs can NOT send spam (SMTP) or flood new connections from the
+#    provider's home IP
+#
+# Drops in this table are final even if podman/netavark accept the packet
+# in their own tables, because a dropped packet never reaches later hooks.
+
+table inet volcore_guard
+delete table inet volcore_guard
+
+table inet volcore_guard {
+	set blocked_v4 {
+		type ipv4_addr
+		flags interval
+		elements = {
+			0.0.0.0/8,        # "this" network
+			10.0.0.0/8,       # private (includes other jobs)
+			100.64.0.0/10,    # carrier-grade NAT
+			127.0.0.0/8,      # loopback
+			169.254.0.0/16,   # link-local + cloud metadata
+			172.16.0.0/12,    # private (includes the WSL/Windows host gateway)
+			192.0.0.0/24,     # IETF protocol assignments
+			192.0.2.0/24,     # TEST-NET-1
+			192.168.0.0/16,   # private (home LANs, routers)
+			198.18.0.0/15,    # benchmarking
+			198.51.100.0/24,  # TEST-NET-2
+			203.0.113.0/24,   # TEST-NET-3
+			224.0.0.0/4,      # multicast
+			240.0.0.0/4       # reserved + broadcast
+		}
+	}
+
+	set blocked_v6 {
+		type ipv6_addr
+		flags interval
+		elements = {
+			::/128,           # unspecified
+			::1/128,          # loopback
+			::ffff:0:0/96,    # IPv4-mapped (would bypass the v4 list)
+			64:ff9b::/96,     # NAT64 (would bypass the v4 list)
+			100::/64,         # discard
+			2001:db8::/32,    # documentation
+			fc00::/7,         # unique local (private)
+			fe80::/10,        # link-local
+			ff00::/8          # multicast
+		}
+	}
+
+	# Traffic from a job heading anywhere off this VM.
+	chain forward {
+		type filter hook forward priority filter - 10; policy accept;
+		iifname "vcjobs0" jump job_egress
+		# Nothing from outside may open a connection into a job.
+		oifname "vcjobs0" ct state != { established, related } drop
+	}
+
+	chain job_egress {
+		# Anything addressed to this VM itself (any of its own addresses,
+		# including mirrored Windows-host addresses).
+		fib daddr type { local, broadcast, multicast, anycast } drop
+		ip daddr @blocked_v4 drop
+		ip6 daddr @blocked_v6 drop
+		# No outbound mail relay from the provider's IP.
+		tcp dport { 25, 465, 587, 2525 } drop
+		# Cap new connections per job so a job cannot be used to flood or scan.
+		ct state new meter job_new_conn4 { ip saddr limit rate over 30/second burst 60 packets } drop
+		ct state new meter job_new_conn6 { ip6 saddr limit rate over 30/second burst 60 packets } drop
+	}
+
+	# Traffic from a job to the VM itself: only DNS to podman's resolver.
+	# Keep 10.213.0.1 in sync with EGRESS_SUBNET in volcore-run.
+	chain input {
+		type filter hook input priority filter - 10; policy accept;
+		iifname "vcjobs0" jump job_to_vm
+	}
+
+	chain job_to_vm {
+		ct state { established, related } accept
+		# Only podman's resolver on the job bridge gateway (not WSL's DNS
+		# proxy or anything else bound on the VM).
+		ip daddr 10.213.0.1 udp dport 53 accept
+		ip daddr 10.213.0.1 tcp dport 53 accept
+		drop
+	}
+}
