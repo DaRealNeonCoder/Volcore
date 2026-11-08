@@ -45,8 +45,11 @@ export async function POST(request: Request) {
     if (!session.url) return NextResponse.json({ error: "Stripe did not return a checkout URL." }, { status: 502 });
     return NextResponse.json({ url: session.url });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unable to create checkout session.";
-    const status = message.startsWith("Stripe is not configured") ? 503 : 500;
-    return NextResponse.json({ error: message }, { status });
+    const message = error instanceof Error ? error.message : "";
+    if (message.startsWith("Stripe is not configured")) {
+      return NextResponse.json({ error: "Checkout is not available right now." }, { status: 503 });
+    }
+    console.error("Checkout session failed", error);
+    return NextResponse.json({ error: "Unable to create checkout session." }, { status: 500 });
   }
 }

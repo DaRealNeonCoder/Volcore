@@ -71,8 +71,8 @@ function ProviderToListing(provider: any): ProviderListing | null {
   const chip = isGpu ? hardware.gpuName : hardware.cpuName;
   const vram = hardware.gpuMemoryGb ? `${hardware.gpuMemoryGb} GB` : undefined;
   const cores = hardware.cpuCores ? `${hardware.cpuCores} cores` : undefined;
-  const ram = `${hardware.ramTotalGb} GB`;
-  const storage = `${Math.round(hardware.storageTotalGb)} GB`;
+  const ram = Number.isFinite(hardware.ramTotalGb) ? `${hardware.ramTotalGb} GB` : "—";
+  const storage = Number.isFinite(hardware.storageTotalGb) ? `${Math.round(hardware.storageTotalGb)} GB` : "—";
   
   // Estimate price based on hardware (placeholder pricing)
   const basePrice = isGpu ? 0.50 : 0.15;
