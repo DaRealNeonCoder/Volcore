@@ -5,7 +5,7 @@ import WebSocket from 'ws';
 import { createVolcoreServer } from '../app.js';
 import { privateKeyFromSeed, publicKeyB64, publicKeyFromB64, verifyEnvelope, signManifest } from '../lib/signing.js';
 import { buildJobSpec, createManifest, isValidImage, RUNTIMES, ValidationError } from '../lib/manifest.js';
-import { ProviderStore } from '../lib/store.js';
+import { openStore } from '../lib/store.js';
 
 const SEED = Buffer.alloc(32, 5).toString('base64');
 const INTERNAL = 'i'.repeat(40);
@@ -19,12 +19,14 @@ let wsBase;
 before(async () => {
   srv = createVolcoreServer({
     signingKey: privateKeyFromSeed(SEED), internalApiKey: INTERNAL, adminApiKey: ADMIN,
-    store: new ProviderStore(null), log: quietLog, enrollLimit: { windowMs: 60_000, max: 20 },
+    store: openStore(':memory:'), log: quietLog, enrollLimit: { windowMs: 60_000, max: 20 },
   });
   await new Promise((r) => srv.server.listen(0, r));
   const { port } = srv.server.address();
   base = `http://127.0.0.1:${port}`;
   wsBase = `ws://127.0.0.1:${port}`;
+  // Renters must hold credits before a job can be escrowed.
+  for (const renter of ['alice', 'bob', 'carol', 'dave', 'erin']) srv.store.grantCredits(renter, 5, 'test');
 });
 
 after(() => new Promise((r) => { for (const l of srv.live.values()) l.ws.terminate(); srv.server.close(r); }));
@@ -150,8 +152,8 @@ test('renter endpoints require the internal key and are scoped per renter', asyn
   assert.equal(manifest.providerId, p.creds.providerId);
 
   // Server does not keep the renter's env/inputs after sending the offer.
-  assert.equal(srv.jobs.get(job.id).inputs, undefined);
-  assert.equal(srv.jobs.get(job.id).env, undefined);
+  assert.equal(srv.store.jobs.get(job.id).inputs, undefined);
+  assert.equal(srv.store.jobs.get(job.id).env, undefined);
 
   // Bob can't see Alice's job.
   res = await fetch(`${base}/api/renter/jobs/${job.id}`, { headers: renterHeaders('bob') });
@@ -185,7 +187,7 @@ test('another provider cannot report results for a job it was not given', async 
   b.send('job_start', { jobId: job.id });
   b.send('job_result', { jobId: job.id, exitCode: 0, stdout: 'forged' });
   await new Promise((r) => setTimeout(r, 50));
-  assert.equal(srv.jobs.get(job.id).status, 'offered');
+  assert.equal(srv.store.jobs.get(job.id).status, 'offered');
   a.ws.close();
   b.ws.close();
 });
@@ -212,7 +214,7 @@ test('tamper report quarantines the provider and holds payouts', async () => {
   const cancel = await p.next('job_cancel');
   assert.equal(cancel.jobId, job.id);
 
-  const rec = srv.store.get(p.creds.providerId);
+  const rec = srv.store.providers.get(p.creds.providerId);
   assert.equal(rec.quarantined, true);
   assert.ok(rec.trustScore < 50);
 
@@ -227,7 +229,7 @@ test('tamper report quarantines the provider and holds payouts', async () => {
     method: 'POST', headers: { authorization: `Bearer ${ADMIN}` },
   });
   assert.equal(cleared.status, 200);
-  assert.equal(srv.store.get(p.creds.providerId).quarantined, false);
+  assert.equal(srv.store.providers.get(p.creds.providerId).quarantined, false);
   p.ws.close();
 });
 

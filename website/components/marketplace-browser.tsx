@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Bookmark, ChevronDown, Cpu, Filter, Gauge, Search, SlidersHorizontal, Sparkles, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import type { ResourceCategory } from "@/lib/listings";
+type ResourceCategory = "GPU" | "CPU";
 
 interface ProviderListing {
   id: string;
@@ -15,7 +15,8 @@ interface ProviderListing {
   ram: string;
   storage: string;
   cores?: string;
-  price: number;
+  /** Per-hour price from the server's rates; null when the server did not send one. */
+  price: number | null;
   region: string;
   availability: "Available" | "Limited";
   workload: string[];
@@ -25,28 +26,15 @@ interface ProviderListing {
 
 type MarketplaceBrowserProps = { initialCategory?: ResourceCategory };
 
-function ListingCard({ listing }: { listing: ProviderListing }) {
-  const [saved, setSaved] = useState(false);
-
-  useEffect(() => {
-    setSaved(window.localStorage.getItem(`volcore-saved-${listing.id}`) === "true");
-  }, [listing.id]);
-
-  function toggleSaved() {
-    const next = !saved;
-    setSaved(next);
-    if (next) window.localStorage.setItem(`volcore-saved-${listing.id}`, "true");
-    else window.localStorage.removeItem(`volcore-saved-${listing.id}`);
-  }
-
+function ListingCard({ listing, saved, onToggleSaved }: { listing: ProviderListing; saved: boolean; onToggleSaved: (id: string) => void }) {
   return (
     <article className="group rounded-2xl border border-white/10 bg-[#15161d] p-5 transition hover:-translate-y-0.5 hover:border-[var(--volcano)]/70 hover:bg-[#181a23]">
       <div className="flex items-start justify-between gap-4">
-        <Link href={`/marketplace/machines/${listing.id}`} className="flex min-w-0 items-center gap-3">
+        <Link href={`/dashboard/compute?provider=${encodeURIComponent(listing.id)}`} className="flex min-w-0 items-center gap-3">
           <div className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br ${listing.accent}`}><Cpu size={18} className="text-white/85" /></div>
           <div className="min-w-0"><h3 className="truncate text-base font-medium text-white group-hover:text-[var(--volcano-bright)]">{listing.name}</h3><p className="mt-1 truncate text-xs text-[#777984]">{listing.chip}</p></div>
         </Link>
-        <button type="button" aria-label={`${saved ? "Remove" : "Save"} ${listing.name}`} onClick={toggleSaved} className={`rounded-lg p-2 transition ${saved ? "bg-[var(--volcano)]/20 text-[var(--volcano-bright)]" : "text-[#71727d] hover:bg-white/5 hover:text-white"}`}><Bookmark size={16} fill={saved ? "currentColor" : "none"} /></button>
+        <button type="button" aria-pressed={saved} aria-label={`${saved ? "Remove" : "Save"} ${listing.name}`} onClick={() => onToggleSaved(listing.id)} className={`rounded-lg p-2 transition ${saved ? "bg-[var(--volcano)]/20 text-[var(--volcano-bright)]" : "text-[#71727d] hover:bg-white/5 hover:text-white"}`}><Bookmark size={16} fill={saved ? "currentColor" : "none"} /></button>
       </div>
       <div className="mt-5 grid grid-cols-2 gap-3 border-y border-white/10 py-4 text-xs">
         <div><span className="block text-[#696a75]">{listing.category === "GPU" ? "VRAM" : "CPU"}</span><span className="mt-1 block text-[#d7d7dd]">{listing.vram ?? listing.cores ?? "—"}</span></div>
@@ -54,7 +42,7 @@ function ListingCard({ listing }: { listing: ProviderListing }) {
         <div><span className="block text-[#696a75]">Storage</span><span className="mt-1 block text-[#d7d7dd]">{listing.storage}</span></div>
         <div><span className="block text-[#696a75]">Region</span><span className="mt-1 block truncate text-[#d7d7dd]">{listing.region}</span></div>
       </div>
-      <div className="mt-4 flex items-end justify-between gap-4"><div><span className="text-2xl font-medium tracking-tight text-white">${listing.price.toFixed(2)}</span><span className="text-xs text-[#777984]"> / hr</span></div><div className="text-right"><span className={`text-[10px] uppercase tracking-[0.14em] ${listing.availability === "Available" ? "text-emerald-400" : "text-amber-300"}`}>{listing.availability}</span><p className="mt-1 text-[11px] text-[#777984]">Live provider</p></div></div>
+      <div className="mt-4 flex items-end justify-between gap-4"><div><span className="text-2xl font-medium tracking-tight text-white">{listing.price === null ? "—" : `$${listing.price.toFixed(2)}`}</span><span className="text-xs text-[#777984]"> / hr</span></div><div className="text-right"><span className={`text-[10px] uppercase tracking-[0.14em] ${listing.availability === "Available" ? "text-emerald-400" : "text-amber-300"}`}>{listing.availability}</span><p className="mt-1 text-[11px] text-[#777984]">Live provider</p></div></div>
     </article>
   );
 }
@@ -74,9 +62,9 @@ function ProviderToListing(provider: any): ProviderListing | null {
   const ram = Number.isFinite(hardware.ramTotalGb) ? `${hardware.ramTotalGb} GB` : "—";
   const storage = Number.isFinite(hardware.storageTotalGb) ? `${Math.round(hardware.storageTotalGb)} GB` : "—";
   
-  // Estimate price based on hardware (placeholder pricing)
-  const basePrice = isGpu ? 0.50 : 0.15;
-  const price = Math.round(basePrice * 100) / 100;
+  // Per runtime hour, at the rate the server bills: GPU hosts at the GPU rate, others at the CPU rate.
+  const rate = isGpu ? provider.rates?.gpuPerHour : provider.rates?.cpuPerHour;
+  const price: number | null = typeof rate === "number" ? rate : null;
   
   return {
     id: provider.id,
@@ -88,7 +76,7 @@ function ProviderToListing(provider: any): ProviderListing | null {
     storage,
     cores,
     price,
-    region: "Local",
+    region: "Not reported",
     availability: provider.status === "online" ? "Available" : "Limited",
     workload: isGpu ? ["Inference", "Training", "Rendering"] : ["Development", "Simulation"],
     accent: isGpu ? "from-[var(--volcano)] to-[var(--volcano-muted)]" : "from-[var(--volcano-bright)] to-[var(--volcano)]",
@@ -107,6 +95,42 @@ export function MarketplaceBrowser({ initialCategory }: MarketplaceBrowserProps)
   const [showFilters, setShowFilters] = useState(false);
   const [providers, setProviders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  // Saved machines belong to the account. Signed-out visitors can browse, but saving asks them to sign in.
+  const [signedIn, setSignedIn] = useState(false);
+  const [savedIds, setSavedIds] = useState<ReadonlySet<string>>(new Set());
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/renter/favorites", { cache: "no-store" })
+      .then(async (response) => {
+        if (!active || !response.ok) return;
+        const list = (await response.json()) as { providerId: string }[];
+        setSignedIn(true);
+        setSavedIds(new Set(list.map((favorite) => favorite.providerId)));
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+
+  async function toggleSaved(providerId: string) {
+    if (!signedIn) {
+      router.push("/login");
+      return;
+    }
+    const wasSaved = savedIds.has(providerId);
+    const flip = (ids: ReadonlySet<string>, add: boolean) => {
+      const next = new Set(ids);
+      if (add) next.add(providerId); else next.delete(providerId);
+      return next;
+    };
+    setSavedIds((ids) => flip(ids, !wasSaved));
+    try {
+      const response = await fetch(`/api/renter/favorites/${encodeURIComponent(providerId)}`, { method: wasSaved ? "DELETE" : "PUT" });
+      if (!response.ok) throw new Error(`Favorites request failed (${response.status})`);
+    } catch {
+      setSavedIds((ids) => flip(ids, wasSaved));
+    }
+  }
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -124,9 +148,9 @@ export function MarketplaceBrowser({ initialCategory }: MarketplaceBrowserProps)
         const response = await fetch("/api/providers");
         if (response.ok) {
           const data = await response.json();
-          // Only include providers with valid hardware that are online
+          // Providers with valid hardware that are online or busy (busy ones are still on the network).
           const validProviders = data.filter((p: any) =>
-            p.hardware && p.hardware.cpuName && p.status === "online"
+            p.hardware && p.hardware.cpuName && (p.status === "online" || p.status === "busy")
           );
           setProviders(validProviders);
         }
@@ -157,7 +181,7 @@ export function MarketplaceBrowser({ initialCategory }: MarketplaceBrowserProps)
       const matchesAvailability = availability === "All availability" || listing.availability === availability;
       return matchesQuery && matchesCategory && matchesWorkload && matchesAvailability;
     });
-    return [...filtered].sort((a, b) => sort === "Price: low to high" ? a.price - b.price : sort === "Price: high to low" ? b.price - a.price : a.name.localeCompare(b.name));
+    return [...filtered].sort((a, b) => sort === "Price: low to high" ? (a.price ?? 0) - (b.price ?? 0) : sort === "Price: high to low" ? (b.price ?? 0) - (a.price ?? 0) : a.name.localeCompare(b.name));
   }, [availability, category, search, sort, workload, providers, loading]);
 
   function syncUrl() {
@@ -184,7 +208,7 @@ export function MarketplaceBrowser({ initialCategory }: MarketplaceBrowserProps)
       </div>
       <div className={`mt-5 grid gap-5 lg:grid-cols-[220px_1fr] ${showFilters ? "" : "max-lg:hidden"}`}>
         <aside className="h-fit rounded-2xl border border-white/10 bg-[#15161d] p-4"><div className="mb-5 flex items-center justify-between"><span className="flex items-center gap-2 text-sm font-medium text-white"><Filter size={15} className="text-[var(--volcano-bright)]" /> Filters</span><button type="button" onClick={clearFilters} className="text-[11px] text-[#858691] hover:text-white">Clear</button></div><div className="space-y-5"><label className="block"><span className="mb-2 block text-[11px] uppercase tracking-[0.12em] text-[#71727d]">Category</span><select value={category} onChange={(event) => setCategory(event.target.value as "ALL" | ResourceCategory)} className={selectClass}><option value="ALL">All resources</option><option value="GPU">GPU</option><option value="CPU">CPU</option></select></label><label className="block"><span className="mb-2 block text-[11px] uppercase tracking-[0.12em] text-[#71727d]">Workload</span><select value={workload} onChange={(event) => setWorkload(event.target.value)} className={selectClass}><option>All workloads</option><option>Training</option><option>Inference</option><option>Rendering</option><option>Simulation</option><option>Development</option><option>Research</option></select></label><label className="block"><span className="mb-2 block text-[11px] uppercase tracking-[0.12em] text-[#71727d]">Availability</span><select value={availability} onChange={(event) => setAvailability(event.target.value)} className={selectClass}><option>All availability</option><option>Available</option><option>Limited</option></select></label></div></aside>
-        <section><div className="mb-5 flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><p className="text-sm text-[#a5a6b0]"><span className="font-medium text-white">{results.length}</span> {results.length === 1 ? "machine" : "machines"} available</p><p className="mt-1 text-xs text-[#686974]">Live providers connected to the Volcore network.</p></div><label className="relative flex items-center gap-2 text-xs text-[#888994]">Sort by <select value={sort} onChange={(event) => setSort(event.target.value)} className="appearance-none rounded-lg border border-white/10 bg-[#15161d] px-3 py-2 pr-7 text-xs text-[#d4d4da] outline-none"><option>Recommended</option><option>Price: low to high</option><option>Price: high to low</option></select><ChevronDown size={13} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" /></label></div>{results.length ? <div className="grid gap-3 md:grid-cols-2">{results.map((listing) => <ListingCard key={listing.id} listing={listing} />)}</div> : <div className="rounded-2xl border border-dashed border-white/15 bg-[#15161d] px-6 py-16 text-center"><Gauge size={22} className="mx-auto text-[var(--volcano)]" /><h3 className="mt-4 text-lg font-medium text-white">No machines available</h3><p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-[#858691]">Start Volcore Host on a machine to make it appear here.</p><button type="button" onClick={clearFilters} className="mt-5 inline-flex items-center gap-2 rounded-full border border-white/15 px-4 py-2 text-xs text-white hover:bg-white/5"><X size={14} /> Clear filters</button></div>}</section>
+        <section><div className="mb-5 flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><p className="text-sm text-[#a5a6b0]"><span className="font-medium text-white">{results.length}</span> {results.length === 1 ? "machine" : "machines"} available</p><p className="mt-1 text-xs text-[#686974]">Live providers connected to the Volcore network.</p></div><label className="relative flex items-center gap-2 text-xs text-[#888994]">Sort by <select value={sort} onChange={(event) => setSort(event.target.value)} className="appearance-none rounded-lg border border-white/10 bg-[#15161d] px-3 py-2 pr-7 text-xs text-[#d4d4da] outline-none"><option>Recommended</option><option>Price: low to high</option><option>Price: high to low</option></select><ChevronDown size={13} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" /></label></div>{results.length ? <div className="grid gap-3 md:grid-cols-2">{results.map((listing) => <ListingCard key={listing.id} listing={listing} saved={savedIds.has(listing.id)} onToggleSaved={toggleSaved} />)}</div> : <div className="rounded-2xl border border-dashed border-white/15 bg-[#15161d] px-6 py-16 text-center"><Gauge size={22} className="mx-auto text-[var(--volcano)]" /><h3 className="mt-4 text-lg font-medium text-white">No machines available</h3><p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-[#858691]">Start Volcore Host on a machine to make it appear here.</p><button type="button" onClick={clearFilters} className="mt-5 inline-flex items-center gap-2 rounded-full border border-white/15 px-4 py-2 text-xs text-white hover:bg-white/5"><X size={14} /> Clear filters</button></div>}</section>
       </div>
       <div className="mt-8 flex items-center gap-2 rounded-xl border border-emerald-400/25 bg-emerald-400/5 px-4 py-3 text-xs text-emerald-300"><Sparkles size={15} /> Live providers from the Volcore network. Online machines appear automatically.</div>
     </div>

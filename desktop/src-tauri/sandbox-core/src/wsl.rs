@@ -17,7 +17,7 @@ include!(concat!(env!("OUT_DIR"), "/sandbox_hashes.rs"));
 
 pub const DISTRO: &str = "Volcore";
 pub const RUNNER: &str = "/usr/local/sbin/volcore-run";
-pub const RUNNER_VERSION: u32 = 1;
+pub const RUNNER_VERSION: u32 = 2;
 /// WSL 2.1.5+ (Store WSL) is required for reliable wsl.conf [boot] handling
 /// and current kernel security fixes.
 pub const MIN_WSL_VERSION: (u32, u32, u32) = (2, 1, 5);
@@ -295,6 +295,34 @@ pub fn gc() {
     let _ = runner(&["gc"]).stdin(Stdio::null()).output();
 }
 
+/// Fetches the output files packed for a finished job, as the tar the sandbox
+/// built. Returns None when the job left no files. Fails with the sandbox's
+/// reason when the files broke a limit (exit 75).
+pub fn collect_outputs(job_id: &str) -> Result<Option<Vec<u8>>, SandboxError> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    if !is_valid_job_id(job_id) {
+        return Err(SandboxError::new("invalid job id"));
+    }
+    let out = runner(&["collect", job_id])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| SandboxError::new(format!("could not collect job outputs: {e}")))?;
+    if out.status.code() == Some(75) {
+        return Err(SandboxError::new(decode_output(&out.stderr).trim().to_string()));
+    }
+    if !out.status.success() {
+        return Err(SandboxError::new("could not collect job outputs"));
+    }
+    let text: String = decode_output(&out.stdout).split_whitespace().collect();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    STANDARD
+        .decode(text)
+        .map(Some)
+        .map_err(|_| SandboxError::new("could not read the job's output files"))
+}
+
 /// Arguments for `volcore-run run`. Every value is a validated number,
 /// identifier or digest-pinned image, so nothing here needs quoting.
 pub fn run_args(m: &JobManifest) -> Vec<String> {
@@ -475,7 +503,7 @@ mod tests {
 
     #[test]
     fn status_and_integrity() {
-        let mut text = String::from("version=1\nready=1\nfirewall=1\ngpu=0\ntamper=0\nrunning=0\n");
+        let mut text = format!("version={RUNNER_VERSION}\nready=1\nfirewall=1\ngpu=0\ntamper=0\nrunning=0\n");
         for (path, hash) in EXPECTED_FILE_HASHES {
             text.push_str(&format!("hash={hash} {path}\n"));
         }

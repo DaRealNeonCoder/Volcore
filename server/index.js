@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { createVolcoreServer } from './app.js';
 import { privateKeyFromSeed, publicKeyB64, generateSeed } from './lib/signing.js';
-import { ProviderStore } from './lib/store.js';
+import { openStore, importLegacyProviders } from './lib/store.js';
 
 const env = process.env;
 const production = env.NODE_ENV === 'production';
@@ -31,20 +31,37 @@ for (const [name, value] of [['VOLCORE_INTERNAL_API_KEY', internalApiKey], ['VOL
   }
 }
 
+// dry_run records payout batches without moving money. Use stripe_connect with
+// STRIPE_SECRET_KEY to pay providers for real.
+const payoutMode = env.VOLCORE_PAYOUT_MODE || 'dry_run';
+
 const dataDir = env.VOLCORE_DATA_DIR || path.resolve('data');
+const store = openStore(path.join(dataDir, 'volcore.db'));
+const imported = importLegacyProviders(store, path.join(dataDir, 'providers.json'));
+if (imported) console.log(`Imported ${imported} provider(s) from providers.json (the file is kept as providers.json.imported).`);
+
 const { server } = createVolcoreServer({
   signingKey,
   internalApiKey,
   adminApiKey,
   allowedOrigins: (env.VOLCORE_ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
-  store: new ProviderStore(path.join(dataDir, 'providers.json')),
+  store,
+  payoutMode,
+  stripeSecretKey: env.STRIPE_SECRET_KEY,
+  payoutOnboarding: {
+    returnUrl: env.VOLCORE_PAYOUT_RETURN_URL,
+    refreshUrl: env.VOLCORE_PAYOUT_REFRESH_URL,
+    country: env.VOLCORE_PAYOUT_COUNTRY || 'US',
+  },
   trustProxy: env.VOLCORE_TRUST_PROXY || false,
 });
+server.on('close', () => store.close());
 
 const PORT = Number(env.PORT) || 3001;
 server.listen(PORT, () => {
   console.log(`Volcore server on :${PORT}`);
   console.log(`Job signing public key: ${publicKeyB64(signingKey)}`);
+  console.log(`Payout mode: ${payoutMode}`);
   if (production && !env.VOLCORE_TRUST_PROXY) {
     console.warn('Serve this behind a TLS-terminating proxy and set VOLCORE_TRUST_PROXY.');
   }

@@ -60,8 +60,8 @@ export default function DownloadPage() {
               <div className="flex items-start gap-3 py-4 last:pb-0">
                 <Check size={17} className="mt-0.5 shrink-0 text-emerald-400" />
                 <div>
-                  <p className="text-sm font-medium text-white">Demo-backed host experience</p>
-                  <p className="mt-1 text-xs leading-5 text-[#858691]">Explore the app flow while native hardware and provider services continue to evolve.</p>
+                  <p className="text-sm font-medium text-white">Live host mode, with a demo mode</p>
+                  <p className="mt-1 text-xs leading-5 text-[#858691]">Live mode reads this machine's hardware and joins the Volcore network. Demo mode shows sample data so you can explore the app without connecting.</p>
                 </div>
               </div>
             </div>

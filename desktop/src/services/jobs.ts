@@ -42,6 +42,14 @@ export const submitJobOffer = (offer: SignedJobOffer) => invoke<Job>("submit_job
 export const cancelJob = (jobId: string) => invoke<void>("cancel_job", { jobId });
 export const getJobStatus = (jobId: string) => invoke<Job>("get_job_status", { jobId });
 export const listJobs = () => invoke<Job[]>("list_jobs");
+
+/** A finished job's files from /out, base64 encoded. Each job's files are handed over once. */
+export interface JobOutputsPayload {
+  files: { name: string; contentBase64: string }[];
+  /** Why some files were not returned (limits, links, odd names). */
+  notes: string[];
+}
+export const takeJobOutputs = (jobId: string) => invoke<JobOutputsPayload>("take_job_outputs", { jobId });
 export const setProviderPolicy = (policy: ProviderPolicy) => invoke<void>("set_provider_policy", { policy });
 
 export function onJobFinished(handler: (job: Job) => void): Promise<UnlistenFn> {

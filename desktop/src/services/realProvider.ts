@@ -6,6 +6,7 @@ import type {
   MetricsService,
   EarningsService,
   UpdateService,
+  PayoutInfo,
 } from "./contracts";
 import type {
   HardwareSnapshot,
@@ -13,10 +14,20 @@ import type {
   SharingState,
   Job,
   MetricsSnapshot,
-  EarningsSnapshot,
 } from "../types";
 import { detectHardware, reverifyHardware, getHardwareFingerprint } from "./hardware";
 import { cancelJob, getJobStatus, listJobs, type Job as TauriJob } from "./jobs";
+import {
+  ensureEnrolled,
+  forgetMachine,
+  getProviderId,
+  isConnected,
+  requestEarnings,
+  requestPayoutAccount,
+  type PayoutAccountReply,
+} from "./providerClient";
+import { toEarningTransactions, toEarningsSnapshot } from "./earnings";
+import { hostMetrics } from "./metrics";
 
 // Convert Tauri Job to frontend Job type
 function convertJob(tauriJob: TauriJob): Job {
@@ -55,6 +66,22 @@ function formatDuration(seconds: number): string {
   return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
 }
 
+/** Turns the server's payout-account answer into what the Earnings page shows. */
+function payoutInfoFrom(reply: PayoutAccountReply): PayoutInfo {
+  switch (reply.status) {
+    case "ready":
+      return { supported: true, message: "Your payout account is set up. Earnings are paid in batches once at least $1 is owed." };
+    case "onboarding":
+      return {
+        supported: false,
+        actionUrl: reply.url,
+        message: "Finish setting up your payout account with Stripe to receive payouts. Copy the link below and open it in your browser.",
+      };
+    default:
+      return { supported: false, message: reply.message };
+  }
+}
+
 let currentHardware: HardwareSnapshot | null = null;
 let currentMetrics: MetricsSnapshot = {
   cpuTotal: 0,
@@ -82,65 +109,44 @@ let currentResources: ResourceConfig = {
   maxCpuTemp: 85,
 };
 
-const earningsData: EarningsSnapshot = {
-  today: 0,
-  week: 0,
-  month: 0,
-  lifetime: 0,
-  pending: 0,
-  chart: [],
-};
-
 const metricsListeners: Set<(metrics: MetricsSnapshot) => void> = new Set();
 
 function notifyMetricsUpdate() {
   metricsListeners.forEach(listener => listener(currentMetrics));
 }
 
-// Start metrics polling
-let metricsInterval: ReturnType<typeof setInterval> | null = null;
-function startMetricsPolling() {
-  if (metricsInterval) return;
-  metricsInterval = setInterval(async () => {
-    if (currentSharingState !== "working") return;
-    try {
-      const hardware = await detectHardware();
-      currentHardware = hardware;
-      // Update metrics based on real hardware (simplified)
-      currentMetrics = {
-        cpuTotal: Math.min(100, Math.random() * 50 + 20),
-        cpuVolcore: Math.min(currentResources.cpuLimit, Math.random() * 20 + 5),
-        ramTotal: Math.min(100, Math.random() * 60 + 20),
-        ramVolcore: Math.min(100, (currentResources.ramLimitGb / hardware.ramTotalGb) * 100),
-        gpuTotal: hardware.gpuMemoryGb ? Math.min(100, Math.random() * 80 + 10) : null,
-        gpuVolcore: hardware.gpuMemoryGb && currentResources.gpuEnabled ? Math.min(100, Math.random() * 60 + 10) : null,
-        gpuMemory: hardware.gpuMemoryGb ? Math.min(100, Math.random() * 70 + 10) : null,
-        disk: Math.random() * 30 + 10,
-        network: Math.random() * 50 + 10,
-        gpuTemp: hardware.gpuMemoryGb ? Math.random() * 30 + 50 : null,
-        cpuTemp: Math.random() * 20 + 50,
-      };
-      notifyMetricsUpdate();
-    } catch (e) {
-      console.error("Failed to update metrics:", e);
-    }
-  }, 3000);
-}
-
-function stopMetricsPolling() {
-  if (metricsInterval) {
-    clearInterval(metricsInterval);
-    metricsInterval = null;
+/**
+ * Takes a live sample from the native side. The app polls this while it is open,
+ * whether or not sharing is on. A failed sample keeps the last good one, so the
+ * dashboard never shows made-up numbers.
+ */
+async function sampleMetrics(): Promise<MetricsSnapshot> {
+  try {
+    const sample = await hostMetrics();
+    if (sample) currentMetrics = sample;
+  } catch (error) {
+    console.error("Failed to read host metrics:", error);
   }
+  notifyMetricsUpdate();
+  return currentMetrics;
 }
 
 export const realProvider: SimulatedProvider = {
   mode: "real",
   account: {
-    getAccount: async () => ({ name: "Volcore Host", connected: true, demo: false }),
-    signIn: async () => { /* TODO: Implement real auth */ },
-    signOut: async () => { /* TODO: Implement real auth */ },
-    status: async () => "connected",
+    // A machine signs in by enrolling itself with the server (no user account yet).
+    getAccount: async () => {
+      const id = getProviderId();
+      return { name: id ? `Volcore host ${id.slice(0, 12)}` : "This machine", connected: isConnected(), demo: false };
+    },
+    signIn: async () => {
+      await ensureEnrolled();
+    },
+    // Signing out stops sharing and forgets this machine's credentials.
+    signOut: async () => {
+      await forgetMachine();
+    },
+    status: async () => (isConnected() ? "connected" : "disconnected"),
   },
   host: {
     register: async () => {
@@ -156,11 +162,6 @@ export const realProvider: SimulatedProvider = {
     },
     reportOperationalStatus: async (state: SharingState) => {
       currentSharingState = state;
-      if (state === "working") {
-        startMetricsPolling();
-      } else {
-        stopMetricsPolling();
-      }
     },
   },
   jobs: {
@@ -194,26 +195,23 @@ export const realProvider: SimulatedProvider = {
     },
   },
   metrics: {
-    snapshot: async () => currentMetrics,
+    snapshot: sampleMetrics,
     subscribe: (listener: (metrics: MetricsSnapshot) => void) => {
       metricsListeners.add(listener);
       return () => metricsListeners.delete(listener);
     },
   },
   earnings: {
-    summary: async () => earningsData,
-    transactions: async () => {
-      const jobs = await listJobs();
-      return jobs
-        .filter(j => j.status === "completed")
-        .map(j => ({
-          id: j.id,
-          description: `Job ${j.id.slice(0, 8)}`,
-          amount: j.payoutAmount,
-          status: "finalized" as const,
-        }));
+    // Earnings come from the server's ledger, not from local job records.
+    summary: async () => toEarningsSnapshot(await requestEarnings()),
+    transactions: async () => toEarningTransactions(await requestEarnings()),
+    payoutInfo: async (): Promise<PayoutInfo> => {
+      try {
+        return payoutInfoFrom(await requestPayoutAccount());
+      } catch (error) {
+        return { supported: false, message: error instanceof Error ? error.message : "Payout status is unavailable right now." };
+      }
     },
-    payoutInfo: async () => ({ supported: false, message: "Payouts will be available when payment integration is complete." }),
   },
   updates: {
     version: async () => "0.1.0",

@@ -16,6 +16,13 @@ export interface HardwareFingerprint {
   hardware: TauriHardwareInfo;
 }
 
+/** Marker used only when the UI runs in a plain browser (npm run dev), never by the native app. */
+const BROWSER_PREVIEW_FINGERPRINT = "browser-preview";
+
+export function isNativeShell(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
 function mapHardwareInfo(info: TauriHardwareInfo): HardwareSnapshot {
   return {
     cpuName: info.cpu_name,
@@ -40,6 +47,16 @@ function fallbackHardware(): HardwareSnapshot {
   };
 }
 
+const previewHardware: TauriHardwareInfo = {
+  cpu_name: "Browser preview",
+  cpu_cores: 0,
+  ram_total_gb: 0,
+  gpu_name: "No GPU detected",
+  gpu_memory_gb: null,
+  storage_total_gb: 0,
+  os: "Browser preview",
+};
+
 export async function detectHardware(): Promise<HardwareSnapshot> {
   try {
     const info = await invoke<TauriHardwareInfo>("detect_hardware");
@@ -50,34 +67,27 @@ export async function detectHardware(): Promise<HardwareSnapshot> {
   }
 }
 
-export async function reverifyHardware(): Promise<HardwareSnapshot> {
+/**
+ * Fresh hardware read for an explicit re-verification. Throws when the
+ * hardware cannot be read: callers must not treat that as a match.
+ */
+export async function reverifyHardware(): Promise<HardwareFingerprint> {
+  if (!isNativeShell()) return { fingerprint: BROWSER_PREVIEW_FINGERPRINT, hardware: previewHardware };
   try {
-    const info = await invoke<TauriHardwareInfo>("reverify_hardware");
-    return mapHardwareInfo(info);
+    return await invoke<HardwareFingerprint>("reverify_hardware");
   } catch (error) {
     console.error("Failed to re-verify hardware:", error);
-    return fallbackHardware();
+    throw new Error("Could not read this machine's hardware.");
   }
 }
 
+/** Fingerprint of the current hardware. Throws when it cannot be read; never returns a made-up value. */
 export async function getHardwareFingerprint(): Promise<HardwareFingerprint> {
+  if (!isNativeShell()) return { fingerprint: BROWSER_PREVIEW_FINGERPRINT, hardware: previewHardware };
   try {
-    const result = await invoke<HardwareFingerprint>("get_hardware_fingerprint");
-    return result;
+    return await invoke<HardwareFingerprint>("get_hardware_fingerprint");
   } catch (error) {
     console.error("Failed to get hardware fingerprint:", error);
-    // Return a fallback fingerprint
-    return {
-      fingerprint: "unknown",
-      hardware: {
-        cpu_name: "Unknown CPU",
-        cpu_cores: 0,
-        ram_total_gb: 0,
-        gpu_name: "No GPU detected",
-        gpu_memory_gb: null,
-        storage_total_gb: 0,
-        os: "Unknown OS",
-      },
-    };
+    throw new Error("Could not read this machine's hardware.");
   }
 }

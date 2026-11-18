@@ -80,17 +80,64 @@ SHA-256 is checked first.
 - Only fully qualified, digest-pinned images; registry allow-list in
   `policy.json`; short-name aliases removed.
 - Kernel log is unreadable from jobs (`dmesg_restrict`).
+- **Output files.** A job returns what it writes to `/out`, a RAM-backed folder
+  like `/work`. When the job ends, the sandbox packs `/out` for the host app.
+  Only plain files with flat names come back, at most 50 files and 2 MiB in
+  total. Links and subfolders are left out, and a set that breaks a limit is
+  refused whole. A job whose sandbox was tampered with returns nothing. The
+  server checks names and sizes and computes each hash itself. Only the renter
+  who ran the job can download the files.
 - **Tamper guard:** an interactive shell in the VM (`wsl -d Volcore`) stops
   running jobs, records a tamper event, and the app reports it so the server
   quarantines the host.
+
+### 4. Salad backup (desktop, optional)
+While Volcore is connected and no Volcore job is running, the desktop app can
+run the owner's own Salad app so the GPU keeps earning. Salad is not part of
+the sandbox: it is separate software the owner installed and signed in to.
+- A Volcore job starts only after Salad is closed (its app and its WSL2
+  distro; the Volcore distro is excluded by name) and every GPU uses at most
+  1 GiB of memory. If that isn't reached within 90 seconds, the job is declined.
+- Salad is started again when the job ends, and closed again if it comes back
+  during a job. Salad that closes three times within ten minutes is left off.
+- Nothing needs administrator rights, and no Windows service is stopped.
+  Salad 1.9.29 installs a LocalSystem service, `SaladBowl`, which Volcore cannot
+  stop without admin rights. In a live test it did not relaunch the Salad app
+  during a job. The install and process paths were checked against that install.
+  Salad's container distro was not running during the test, so stopping a busy
+  distro is still unverified (`sandbox\spikes\salad-control.ps1 status` shows the state).
+
+### 5. Billing and payouts (server)
+Renters pay with prepaid credits. Operators add credits until card top-ups exist.
+- When a host accepts a job, the job's maximum cost (time limit × hourly rate)
+  is held from the renter's available credits. A job the renter cannot cover is
+  refused before anything is sent to a host.
+- When the job ends, the renter is charged the metered runtime at the hourly
+  rate, never more than the hold, and the rest is released. CPU is $0.10 per
+  hour and GPU $0.50 per hour (`server/app.js`).
+- Nothing is charged for a job that never started or that failed because of the
+  host: declined, expired, no result reported, or the host quarantined. Cancelling
+  a job that is still waiting is free. Cancelling a running job charges the time it used.
+- Host earnings are recorded per job. A quarantined host's earnings stay held
+  until an operator clears the quarantine. Payouts are batched once at least $1
+  is owed. Each batch uses its batch id as the payment idempotency key, so a
+  retry cannot pay twice. In `dry_run` mode (the default) batches are recorded
+  and no money moves.
+- Stripe payouts need a connected account for each host. A host starts
+  onboarding from the Earnings page, which gives a Stripe-hosted form. Until
+  Stripe enables payouts on that account, its earnings stay pending. Live
+  transfers have not been run against a real Stripe account.
+- Each batch rounds down to whole cents, so up to $0.01 per batch is never paid.
+- Card checkout for the demonstration listings is off. `/api/checkout` returns
+  410, and the listing pages say they cannot be rented.
 
 ## What is tested
 
 | Suite | Command | Covers |
 |---|---|---|
-| Sandbox end-to-end (real WSL VM, real jobs) | `python -I sandbox/tests/e2e.py` | VM config + file hashes, no drives, interop off, container privileges, read-only root, mount/userns/raw sockets denied, egress allow + 14 blocked destinations, memory/time/PID limits, image and id validation, GPU + CUDA, tamper guard |
+| Sandbox end-to-end (real WSL VM, real jobs) | `python -I sandbox/tests/e2e.py` | VM config + file hashes, no drives, interop off, container privileges, read-only root, mount/userns/raw sockets denied, egress allow + 14 blocked destinations, memory/time/PID limits, image and id validation, GPU + CUDA, tamper guard, job output files (links refused, limits, tamper refusal) |
 | Host security core (Rust) | `cargo test -p volcore-sandbox` (in `desktop/src-tauri`) | signature checks incl. tampering, wrong key, rotation, missing context; manifest rules; policy; replay; bundle layout; integrity parsing; a Node-signed job verifying in Rust |
-| Server | `npm test` (in `server`) | provider auth, per-renter scoping, signed offers, forged results, policy refusal, quarantine + payout hold, admin key separation, rate limits |
+| Server | `npm test` (in `server`) | provider auth, per-renter scoping, signed offers, forged results, policy refusal, quarantine + payout hold, admin key separation, rate limits, invite codes, payout onboarding (Stripe faked), job output files (hashes, name rules, renter-only download) |
 | Desktop UI logic | `npm test` (in `desktop`) | sharing-limit math, sandbox status handling |
 
 ## Known limits (be honest with renters)
@@ -108,10 +155,13 @@ SHA-256 is checked first.
   the app requires WSL 2.1.5+. Keep WSL updated (`wsl --update`).
 - **GPU jobs share the physical GPU** with the host (no memory isolation
   guarantees beyond the driver's).
+- **Outputs pass through the host.** The host app holds a job's output files
+  until it has sent them to the server, and the server keeps them until the job
+  is purged. Treat outputs like inputs: the host can read them.
 - The tamper guard catches shells opened in the VM and changes to tracked
   files. It can't detect a host reading the VM's disk or memory from Windows.
-- Server state (jobs) is in memory and provider records are a JSON file; move
-  to a database before running more than one server instance.
+- Server state is one SQLite file in `VOLCORE_DATA_DIR`. Live WebSocket
+  connections are held in memory, so run one server process.
 
 ## Operating it
 
@@ -127,3 +177,5 @@ SHA-256 is checked first.
    regularly and re-run the tests.
 6. Review quarantined hosts with `GET /api/admin/providers`, then
    `POST /api/admin/providers/:id/clear-quarantine` or `/revoke`.
+7. Onboard a vetted partner with `POST /api/admin/invites` (`{"label": "...", "expiresInDays": 14}`).
+   The code is shown once. The partner redeems it in Settings, Partner invite.

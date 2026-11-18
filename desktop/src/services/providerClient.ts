@@ -4,11 +4,13 @@ import {
   onJobFinished,
   setProviderPolicy,
   submitJobOffer,
+  takeJobOutputs,
   type Job,
   type ProviderPolicy,
   type SignedJobOffer,
 } from "./jobs";
 import { clearCredentials, getCredentials, sandboxStatus, saveCredentials, sandboxProblem, type ProviderCredentials, type SandboxReport } from "./sandbox";
+import type { ServerEarnings } from "./earnings";
 
 const SERVER_URL = (import.meta.env.VITE_VOLCORE_SERVER_URL as string | undefined) || "http://localhost:3001";
 const WS_URL = SERVER_URL.replace(/^http/, "ws");
@@ -46,6 +48,27 @@ let sandboxTimer: ReturnType<typeof setInterval> | null = null;
 let unlistenJobs: (() => void) | null = null;
 let stopped = true;
 const handlers: MessageHandler[] = [];
+let earningsWaiters: Array<(data: ServerEarnings) => void> = [];
+const payoutWaiters: Array<(data: PayoutAccountReply) => void> = [];
+const inviteWaiters: Array<(data: InviteResult) => void> = [];
+const linkCodeWaiters: Array<(data: LinkCodeReply) => void> = [];
+
+/** The server's answer to a request for a website link code. */
+export type LinkCodeReply =
+  | { ok: true; code: string; expiresAt: number }
+  | { ok: false; error: string };
+
+/** The server's answer about this machine's payout account. */
+export type PayoutAccountReply =
+  | { status: "ready" }
+  | { status: "onboarding"; url: string; expiresAt: number | null }
+  | { status: "unavailable" | "error"; message: string };
+
+export interface InviteResult {
+  ok: boolean;
+  tier?: string;
+  error?: string;
+}
 
 export function addMessageHandler(handler: MessageHandler) {
   handlers.push(handler);
@@ -110,7 +133,13 @@ async function handleOffer(data: { jobId: string; offer: SignedJobOffer }) {
   }
 }
 
-function reportResult(job: Job) {
+async function reportResult(job: Job) {
+  // Output files are read once the job has ended. If that fails, the result
+  // still goes to the server, with a note saying so.
+  const outputs = await takeJobOutputs(job.id).catch(() => ({
+    files: [],
+    notes: ["the output files could not be read on this machine"],
+  }));
   send("job_result", {
     jobId: job.id,
     exitCode: job.exitCode,
@@ -118,6 +147,8 @@ function reportResult(job: Job) {
     stderr: job.error ? `${job.stderr}\n${job.error}` : job.stderr,
     timedOut: job.timedOut,
     outputTruncated: job.outputTruncated,
+    outputs: outputs.files,
+    outputNotes: outputs.notes,
   });
 }
 
@@ -149,6 +180,27 @@ function connect() {
       case "job_offer":
         void handleOffer(message.data);
         break;
+      case "provider_earnings": {
+        const waiters = earningsWaiters;
+        earningsWaiters = [];
+        waiters.forEach((resolve) => resolve(message.data as ServerEarnings));
+        break;
+      }
+      case "payout_account": {
+        const waiters = payoutWaiters.splice(0);
+        waiters.forEach((resolve) => resolve(message.data as PayoutAccountReply));
+        break;
+      }
+      case "invite_result": {
+        const waiters = inviteWaiters.splice(0);
+        waiters.forEach((resolve) => resolve(message.data as InviteResult));
+        break;
+      }
+      case "link_code": {
+        const waiters = linkCodeWaiters.splice(0);
+        waiters.forEach((resolve) => resolve(message.data as LinkCodeReply));
+        break;
+      }
       case "job_cancel":
         void cancelJob(message.data.jobId).catch(() => undefined);
         break;
@@ -205,6 +257,86 @@ export function disconnectProvider() {
   unlistenJobs = null;
   ws?.close();
   ws = null;
+}
+
+/** Makes sure this machine has credentials, enrolling it once if needed. Does not start sharing. */
+export async function ensureEnrolled(): Promise<string> {
+  const creds = credentials ?? (await getCredentials()) ?? (await enroll());
+  credentials = creds;
+  return creds.providerId;
+}
+
+/** Stops sharing and forgets this machine's credentials. The server keeps the old record, which stays offline. */
+export async function forgetMachine(): Promise<void> {
+  disconnectProvider();
+  await clearCredentials();
+  credentials = null;
+}
+
+/** Asks the server for this machine's earnings. Rejects when not connected or when there is no reply. */
+export function requestEarnings(timeoutMs = 8_000): Promise<ServerEarnings> {
+  if (ws?.readyState !== WebSocket.OPEN) {
+    return Promise.reject(new Error("Not connected to Volcore right now."));
+  }
+  return new Promise((resolve, reject) => {
+    const waiter = (data: ServerEarnings) => {
+      clearTimeout(timer);
+      resolve(data);
+    };
+    const timer = setTimeout(() => {
+      earningsWaiters = earningsWaiters.filter((w) => w !== waiter);
+      reject(new Error("Volcore did not answer the earnings request."));
+    }, timeoutMs);
+    earningsWaiters.push(waiter);
+    send("provider_earnings_request", {});
+  });
+}
+
+/** Sends a request over the live connection and waits for the server's reply. */
+function askServer<T>(
+  event: string,
+  data: unknown,
+  waiters: Array<(value: T) => void>,
+  timeoutMs: number,
+  timeoutMessage: string,
+): Promise<T> {
+  if (ws?.readyState !== WebSocket.OPEN) {
+    return Promise.reject(new Error("Start sharing first. Volcore must be connected for this."));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const waiter = (value: T) => {
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const timer = setTimeout(() => {
+      const i = waiters.indexOf(waiter);
+      if (i >= 0) waiters.splice(i, 1);
+      reject(new Error(timeoutMessage));
+    }, timeoutMs);
+    waiters.push(waiter);
+    send(event, data);
+  });
+}
+
+/** Asks the server whether this machine's payout account is ready, or gives a link to finish setting it up. */
+export function requestPayoutAccount(timeoutMs = 15_000): Promise<PayoutAccountReply> {
+  return askServer<PayoutAccountReply>(
+    "payout_account_request", {}, payoutWaiters, timeoutMs, "Volcore did not answer the payout request.",
+  );
+}
+
+/** Redeems an invite code from a partner. A valid code makes this machine a verified host. */
+export function redeemInvite(code: string, timeoutMs = 8_000): Promise<InviteResult> {
+  return askServer<InviteResult>(
+    "redeem_invite", { code: code.trim() }, inviteWaiters, timeoutMs, "Volcore did not answer the invite request.",
+  );
+}
+
+/** Asks the server for a one-time code that links this machine to a website account. */
+export function requestLinkCode(timeoutMs = 8_000): Promise<LinkCodeReply> {
+  return askServer<LinkCodeReply>(
+    "link_code_request", {}, linkCodeWaiters, timeoutMs, "Volcore did not answer the link code request.",
+  );
 }
 
 export function getProviderId(): string | null {

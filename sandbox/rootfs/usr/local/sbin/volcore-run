@@ -11,10 +11,14 @@ umask 077
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export LC_ALL=C
 
-RUNNER_VERSION=1
+RUNNER_VERSION=2
 STATE_DIR=/var/lib/volcore
 JOBS_DIR=/run/volcore/jobs
 TAMPER_LOG=$STATE_DIR/tamper.log
+# Files a job leaves in /out wait here, in RAM, until the desktop app collects them.
+OUTBOX_DIR=/run/volcore/outbox
+OUTPUT_MAX_FILES=50
+OUTPUT_MAX_BYTES=2097152
 EGRESS_NET=volcore-egress
 EGRESS_IF=vcjobs0
 EGRESS_SUBNET=10.213.0.0/24
@@ -94,6 +98,49 @@ ensure_egress_network() {
 		--label volcore=1 "$EGRESS_NET" >/dev/null
 }
 
+tamper_count() {
+	if [ -f "$TAMPER_LOG" ]; then wc -l <"$TAMPER_LOG"; else echo 0; fi
+}
+
+# /run is shared with the rest of the VM, so the outbox gets its own small
+# RAM-backed mount. Job outputs never reach a disk.
+ensure_outbox() {
+	mkdir -p "$OUTBOX_DIR"
+	mountpoint -q "$OUTBOX_DIR" || mount -t tmpfs -o "size=4m,mode=0700,nosuid,nodev" tmpfs "$OUTBOX_DIR"
+}
+
+refuse_outputs() {
+	printf '%s\n' "$2" >"$OUTBOX_DIR/$1.refused"
+}
+
+# Packs what the job wrote to /out for collect. A set that breaks a limit is
+# refused as a whole, never returned in part.
+package_outputs() {
+	id=$1 out=$2 tampers_before=$3
+	ensure_outbox || return 1
+	rm -f "$OUTBOX_DIR/$id.tar" "$OUTBOX_DIR/$id.refused"
+	if [ "$(tamper_count)" != "$tampers_before" ]; then
+		refuse_outputs "$id" "the sandbox was tampered with during the job"
+		return 0
+	fi
+	count=$(find "$out" -mindepth 1 | wc -l)
+	[ "$count" -eq 0 ] && return 0
+	if [ "$count" -gt "$OUTPUT_MAX_FILES" ]; then
+		refuse_outputs "$id" "/out has more than $OUTPUT_MAX_FILES files"
+		return 0
+	fi
+	bytes=$(du -sb "$out" | cut -f1)
+	if [ "$bytes" -gt "$OUTPUT_MAX_BYTES" ]; then
+		refuse_outputs "$id" "/out holds more than 2 MiB"
+		return 0
+	fi
+	if ! tar -C "$out" -cf "$OUTBOX_DIR/$id.tar" . 2>/dev/null; then
+		rm -f "$OUTBOX_DIR/$id.tar"
+		refuse_outputs "$id" "the files in /out could not be packed"
+	fi
+	return 0
+}
+
 cleanup_job() {
 	id=$1
 	podman rm -f -t 0 "vc-$id" >/dev/null 2>&1 || true
@@ -151,6 +198,8 @@ cmd_run() {
 	case $gpu in 0|1) ;; *) die "invalid gpu flag";; esac
 
 	wait_ready || die "sandbox not ready"
+	ensure_outbox
+	find "$OUTBOX_DIR" -mindepth 1 -delete
 	dir=$JOBS_DIR/$id
 	[ ! -e "$dir" ] || die "job id already used"
 
@@ -177,7 +226,8 @@ cmd_run() {
 			*) die "unexpected entry in job bundle";;
 		esac
 	done
-	[ -s "$dir/meta/argv.b64" ] || die "job has no command"
+	mkdir -p "$dir/out"
+		[ -s "$dir/meta/argv.b64" ] || die "job has no command"
 	[ -f "$dir/meta/env" ] || : >"$dir/meta/env"
 	if grep -Evq '^[A-Z_][A-Z0-9_]{0,63}=' "$dir/meta/env"; then
 		die "invalid env entry"
@@ -213,7 +263,8 @@ cmd_run() {
 		timeout --kill-after=10 900 podman pull --quiet "$image" >/dev/null || die "image pull failed"
 	fi
 
-	set +e
+	tampers_before=$(tamper_count)
+		set +e
 	# shellcheck disable=SC2086  # word splitting of net_args/gpu_args is intended
 	timeout --signal=TERM --kill-after=15 "$timeout_s" podman run \
 		--rm --name "vc-$id" --label "volcore.job=$id" \
@@ -225,6 +276,7 @@ cmd_run() {
 		--read-only --read-only-tmpfs=true \
 		--tmpfs=/tmp:rw,nosuid,nodev,size=${scratch}m \
 		--volume="$dir/work:/work:rw,U,nosuid,nodev" \
+			--volume="$dir/out:/out:rw,U,nosuid,nodev" \
 		--workdir=/work \
 		--env-file="$dir/meta/env" \
 		--memory="${mem}m" --memory-swap="${mem}m" \
@@ -242,11 +294,27 @@ cmd_run() {
 	rc=$?
 	set -e
 
+	package_outputs "$id" "$dir/out" "$tampers_before" || echo "volcore: could not keep the job's output files" >&2
+
 	case $rc in
 		124) echo "volcore: job stopped: time limit reached" >&2;;
 		137) echo "volcore: job killed (memory limit or stopped)" >&2;;
 	esac
 	exit "$rc"
+}
+
+cmd_collect() {
+	id=${1:-}
+	valid_job_id "$id" || die "invalid job id"
+	if [ -f "$OUTBOX_DIR/$id.tar" ]; then
+		base64 -w 0 "$OUTBOX_DIR/$id.tar"
+		echo
+		rm -f "$OUTBOX_DIR/$id.tar"
+	elif [ -f "$OUTBOX_DIR/$id.refused" ]; then
+		cat "$OUTBOX_DIR/$id.refused" >&2
+		rm -f "$OUTBOX_DIR/$id.refused"
+		exit 75
+	fi
 }
 
 cmd_kill() {
@@ -264,10 +332,11 @@ case ${1:-} in
 	status) shift; cmd_status "$@";;
 	run) shift; cmd_run "$@";;
 	kill) shift; cmd_kill "$@";;
+	collect) shift; cmd_collect "$@";;
 	gc) shift; cmd_gc "$@";;
 	tamper)
 		shift
 		reason=$(printf '%s' "${1:-unknown}" | tr -cd 'a-z0-9-' | cut -c1-40)
 		record_tamper "$reason";;
-	*) die "usage: volcore-run status|run|kill|gc|tamper";;
+	*) die "usage: volcore-run status|run|kill|collect|gc|tamper";;
 esac

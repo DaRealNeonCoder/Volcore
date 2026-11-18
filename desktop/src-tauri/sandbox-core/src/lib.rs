@@ -12,6 +12,7 @@
 //! container inside a dedicated WSL2 VM with no Windows drives or interop.
 
 pub mod manifest;
+pub mod outputs;
 pub mod signing;
 pub mod wsl;
 

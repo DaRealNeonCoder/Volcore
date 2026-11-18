@@ -1,16 +1,104 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Check, Clock3, Cpu, MapPin, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Check, Cpu } from "lucide-react";
 import { PageFooter } from "@/components/page-intro";
-import { CheckoutButton } from "@/components/checkout-button";
-import { listings } from "@/lib/listings";
+import { HOST_STATUS_LABEL, hostTitle } from "@/lib/renter-api";
+import { HOST_ID_PATTERN, currentRenterId, fetchPublicHost } from "@/lib/volcore-server";
 
-export function generateStaticParams() { return listings.map((listing) => ({ id: listing.id })); }
+export const dynamic = "force-dynamic";
 
 export default async function MachinePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const listing = listings.find((item) => item.id === id);
-  if (!listing) notFound();
-  const specs = [[listing.category === "GPU" ? "GPU model" : "CPU model", listing.chip], [listing.category === "GPU" ? "VRAM" : "Core count", listing.vram ?? listing.cores ?? "—"], ["System memory", listing.ram], ["Storage", listing.storage], ["Region", listing.region], ["Availability", listing.availability]];
-  return <><main className="min-h-screen bg-[#0c0d12] px-6 pb-20 pt-32 sm:px-10 lg:px-12"><div className="mx-auto max-w-[1100px]"><Link href="/marketplace" className="inline-flex items-center gap-2 text-xs text-[#858691] hover:text-white"><ArrowLeft size={14} /> Back to marketplace</Link><div className="mt-8 grid gap-6 lg:grid-cols-[1fr_360px]"><section><div className="rounded-3xl border border-white/10 bg-[#15161d] p-6 sm:p-9"><div className={`grid h-16 w-16 place-items-center rounded-2xl bg-gradient-to-br ${listing.accent}`}><Cpu size={26} className="text-white/90" /></div><div className="mt-8 flex flex-col justify-between gap-5 sm:flex-row sm:items-end"><div><p className="text-[10px] uppercase tracking-[0.18em] text-[var(--volcano-bright)]">{listing.category} demonstration listing</p><h1 className="display-font mt-2 text-5xl font-medium tracking-tight text-white">{listing.name}</h1><p className="mt-3 max-w-xl text-sm leading-6 text-[#92939f]">{listing.description}</p></div><div className="sm:text-right"><span className="text-3xl font-medium text-white">${listing.price.toFixed(2)}</span><span className="text-sm text-[#777984]"> / hour</span></div></div><div className="mt-8 grid gap-3 sm:grid-cols-2">{specs.map(([label, value]) => <div key={label} className="rounded-xl border border-white/10 bg-[#1b1c24] px-4 py-3"><span className="block text-[11px] text-[#6f707b]">{label}</span><span className="mt-1 block text-sm text-[#e1e1e5]">{value}</span></div>)}</div></div><div className="mt-4 rounded-2xl border border-white/10 bg-[#15161d] p-6"><h2 className="text-base font-medium text-white">Good fit for</h2><div className="mt-4 flex flex-wrap gap-2">{listing.workload.map((item) => <span key={item} className="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs text-[#c4c5ce]">{item}</span>)}</div></div></section><aside className="h-fit rounded-3xl border border-white/10 bg-[#171820] p-6 lg:sticky lg:top-8"><p className="text-[10px] uppercase tracking-[0.16em] text-[var(--volcano-bright)]">Reserve capacity</p><h2 className="mt-3 text-2xl font-medium text-white">Pay securely with Stripe.</h2><p className="mt-3 text-sm leading-6 text-[#858691]">Choose a duration and continue to Stripe Checkout. A successful payment is recorded by the webhook; compute execution still requires a connected provider.</p><CheckoutButton machineId={listing.id} price={listing.price} /><div className="mt-5 space-y-3 border-t border-white/10 pt-5 text-xs text-[#858691]"><span className="flex items-center gap-2"><ShieldCheck size={14} className="text-[var(--volcano-bright)]" /> Stripe handles payment details</span><span className="flex items-center gap-2"><Clock3 size={14} className="text-[var(--volcano-bright)]" /> Choose 1–168 hours</span><span className="flex items-center gap-2"><MapPin size={14} className="text-[var(--volcano-bright)]" /> {listing.region}</span><span className="flex items-center gap-2"><Check size={14} className="text-emerald-400" /> {listing.availability} in demo inventory</span></div></aside></div></div></main><PageFooter /></>;
+  if (!HOST_ID_PATTERN.test(id)) notFound();
+
+  const { host, error } = await fetchPublicHost(id);
+  if (!host && !error) notFound();
+  const signedIn = (await currentRenterId()) !== null;
+
+  const isGpu = Boolean(host?.hardware?.gpuName && host.hardware.gpuName !== "No GPU detected");
+  const rate = host?.rates ? (isGpu ? host.rates.gpuPerHour : host.rates.cpuPerHour) : null;
+  const hardware = host?.hardware;
+  const specs: [string, string][] = host
+    ? [
+        ["Processor", hardware?.cpuName ?? "Not reported"],
+        ["Cores", hardware?.cpuCores ? `${hardware.cpuCores}` : "Not reported"],
+        ["System memory", hardware?.ramTotalGb ? `${hardware.ramTotalGb} GB` : "Not reported"],
+        ["Storage", hardware?.storageTotalGb ? `${Math.round(hardware.storageTotalGb)} GB` : "Not reported"],
+        ["Graphics", isGpu ? hardware?.gpuName ?? "Not reported" : "No GPU"],
+        ["GPU memory", hardware?.gpuMemoryGb ? `${hardware.gpuMemoryGb} GB` : "Not reported"],
+        ["Operating system", hardware?.os ?? "Not reported"],
+        ["GPU jobs", host.gpuAvailable ? "Available now" : "Not available"],
+      ]
+    : [];
+
+  return (
+    <>
+      <main className="min-h-screen bg-[#0c0d12] px-6 pb-20 pt-32 sm:px-10 lg:px-12">
+        <div className="mx-auto max-w-[1100px]">
+          <Link href="/marketplace" className="inline-flex items-center gap-2 text-xs text-[#858691] hover:text-white">
+            <ArrowLeft size={14} /> Back to marketplace
+          </Link>
+
+          {error ? (
+            <div role="alert" className="mt-8 rounded-2xl border border-amber-300/20 bg-amber-300/5 p-6 text-sm text-amber-100">{error}</div>
+          ) : host ? (
+            <div className="mt-8 grid gap-6 lg:grid-cols-[1fr_360px]">
+              <section className="rounded-3xl border border-white/10 bg-[#15161d] p-6 sm:p-9">
+                <div className="grid h-16 w-16 place-items-center rounded-2xl bg-gradient-to-br from-[var(--volcano)] to-[var(--volcano-muted)]">
+                  <Cpu size={26} className="text-white/90" aria-hidden />
+                </div>
+                <div className="mt-8 flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
+                  <div>
+                    <p className="text-[10px] uppercase tracking-[0.18em] text-[var(--volcano-bright)]">{isGpu ? "GPU" : "CPU"} machine · live</p>
+                    <h1 className="display-font mt-2 text-4xl font-medium tracking-tight text-white sm:text-5xl">{hostTitle(host)}</h1>
+                    <p className="mt-3 text-xs text-[#777984]">Machine {host.id}</p>
+                  </div>
+                  <div className="sm:text-right">
+                    <span className="text-3xl font-medium text-white">{rate === null ? "—" : `$${rate.toFixed(2)}`}</span>
+                    <span className="text-sm text-[#777984]"> / hour</span>
+                  </div>
+                </div>
+                <div className="mt-8 grid gap-3 sm:grid-cols-2">
+                  {specs.map(([label, value]) => (
+                    <div key={label} className="rounded-xl border border-white/10 bg-[#1b1c24] px-4 py-3">
+                      <span className="block text-[11px] text-[#6f707b]">{label}</span>
+                      <span className="mt-1 block text-sm text-[#e1e1e5]">{value}</span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              <aside className="h-fit rounded-3xl border border-white/10 bg-[#15161d] p-6 lg:sticky lg:top-8">
+                <p className="text-[10px] uppercase tracking-[0.16em] text-[var(--volcano-bright)]">Status</p>
+                <p className="mt-3 flex items-center gap-2 text-lg font-medium text-white">
+                  {host.status === "offline" ? null : <Check size={16} className="text-emerald-400" aria-hidden />}
+                  {HOST_STATUS_LABEL[host.status]}
+                </p>
+                <dl className="mt-5 grid gap-3 text-sm">
+                  <div className="flex justify-between gap-4"><dt className="text-[#777984]">Tier</dt><dd className="text-[#e1e1e5]">{host.tier === "verified" ? "Verified" : "Community"}</dd></div>
+                  {typeof host.trustScore === "number" ? <div className="flex justify-between gap-4"><dt className="text-[#777984]">Trust score</dt><dd className="text-[#e1e1e5]">{host.trustScore} / 100</dd></div> : null}
+                  <div className="flex justify-between gap-4"><dt className="text-[#777984]">Region</dt><dd className="text-[#e1e1e5]">Not reported</dd></div>
+                </dl>
+                {host.status === "offline" ? (
+                  <p className="mt-6 text-sm leading-6 text-[#858691]">This machine is offline, so it cannot take jobs right now.</p>
+                ) : signedIn ? (
+                  <Link href={`/dashboard/compute?provider=${encodeURIComponent(host.id)}`} className="mt-6 inline-flex w-full justify-center rounded-full bg-[var(--volcano)] px-5 py-3 text-sm font-medium text-white hover:bg-[var(--volcano-bright)]">
+                    Run a job on this machine
+                  </Link>
+                ) : (
+                  <Link href="/login" className="mt-6 inline-flex w-full justify-center rounded-full bg-[var(--volcano)] px-5 py-3 text-sm font-medium text-white hover:bg-[var(--volcano-bright)]">
+                    Sign in to run a job here
+                  </Link>
+                )}
+                <p className="mt-4 text-xs leading-5 text-[#666772]">Jobs run in a sandboxed container with no network access unless you allow it. You pay only for the time used.</p>
+              </aside>
+            </div>
+          ) : (
+            notFound()
+          )}
+        </div>
+      </main>
+      <PageFooter />
+    </>
+  );
 }

@@ -39,6 +39,12 @@ def wsl(*args, stdin=None):
     return subprocess.run([WSL, *args], input=stdin, capture_output=True, env=ENV)
 
 
+def collect(job_id):
+    """What the desktop app runs after a job ends: the job's /out files as a base64 tar."""
+    p = wsl("-d", DISTRO, "-u", "root", "--exec", "/usr/local/sbin/volcore-run", "collect", job_id)
+    return p.returncode, p.stdout.decode(errors="replace"), p.stderr.decode(errors="replace")
+
+
 def bundle(command, env=None, inputs=None):
     """Same layout as build_bundle() in sandbox-core/src/wsl.rs."""
     buf = io.BytesIO()
@@ -55,9 +61,9 @@ def bundle(command, env=None, inputs=None):
     return buf.getvalue()
 
 
-def job(command, network="none", gpu=0, memory=512, timeout=120, pids=128, inputs=None, env=None, image=PY):
+def job(command, network="none", gpu=0, memory=512, timeout=120, pids=128, inputs=None, env=None, image=PY, job_id=None):
     args = ["-d", DISTRO, "-u", "root", "--exec", "/usr/local/sbin/volcore-run", "run",
-            "--id", str(uuid.uuid4()), "--image", image, "--cpus-milli", "1000",
+            "--id", job_id or str(uuid.uuid4()), "--image", image, "--cpus-milli", "1000",
             "--memory-mb", str(memory), "--pids", str(pids), "--scratch-mb", "256",
             "--timeout", str(timeout), "--network", network, "--gpu", str(gpu)]
     p = wsl(*args, stdin=bundle(command, env, inputs))
@@ -195,6 +201,47 @@ def run_checks():
     rc, out, _ = job(["python", "-c", "import os\nn=0\ntry:\n  while True:\n    if os.fork()==0:\n      import time; time.sleep(30); os._exit(0)\n    n+=1\nexcept OSError: print(n)"], pids=64, timeout=30)
     check("process limit stops fork bombs", rc == 0 and out.strip().isdigit() and int(out.strip()) < 64, out[-50:])
 
+    print("\nJob outputs")
+    out_id = str(uuid.uuid4())
+    rc, _, err = job(["python", "-c",
+                      "import os\n"
+                      "open('/out/result.txt', 'w').write('hello')\n"
+                      "os.symlink('/etc/passwd', '/out/link')\n"
+                      "os.mkdir('/out/sub')\n"
+                      "open('/out/sub/nested.txt', 'w').write('x')\n"], job_id=out_id)
+    check("job writes files to /out", rc == 0, err[-200:])
+    rc, b64, err = collect(out_id)
+    check("collect returns the outputs", rc == 0 and b64.strip() != "", err[-200:])
+    if rc == 0 and b64.strip():
+        tar = tarfile.open(fileobj=io.BytesIO(base64.b64decode(b64)))
+        members = {m.name.removeprefix("./"): m for m in tar.getmembers()}
+        check("plain file comes back with its content",
+              "result.txt" in members and tar.extractfile(members["result.txt"]).read() == b"hello")
+        check("symlink is stored as a link, not followed",
+              "link" in members and members["link"].issym() and members["link"].linkname == "/etc/passwd")
+        check("no file contents copied in through the symlink",
+              not any(m.isfile() and m.name.removeprefix("./") == "link" for m in tar.getmembers()))
+    rc, again, _ = collect(out_id)
+    check("outputs are handed over once", rc == 0 and again.strip() == "", again[:50])
+
+    big_id = str(uuid.uuid4())
+    job(["python", "-c", "open('/out/big.bin', 'wb').write(bytes(3 * 1024 * 1024))"], job_id=big_id)
+    rc, _, err = collect(big_id)
+    check("outputs over 2 MiB are refused", rc == 75 and "2 MiB" in err, (rc, err[-200:]))
+
+    many_id = str(uuid.uuid4())
+    job(["python", "-c", "[open('/out/f%d.txt' % i, 'w').write('x') for i in range(51)]"], job_id=many_id)
+    rc, _, err = collect(many_id)
+    check("more than 50 files is refused", rc == 75 and "50 files" in err, (rc, err[-200:]))
+
+    none_id = str(uuid.uuid4())
+    job(["true"], job_id=none_id)
+    rc, b64, _ = collect(none_id)
+    check("a job that writes nothing returns nothing", rc == 0 and b64.strip() == "", b64[:50])
+
+    rc, _, _ = collect("../../etc")
+    check("collect refuses a path-like job id", rc == 64, rc)
+
     print("\nInput validation")
     rc, _, err = job(["true"], image="docker.io/library/python:3.12")
     check("tag-only image refused", rc == 64, err[-100:])
@@ -219,8 +266,9 @@ def run_checks():
         print("  SKIP  no GPU exposed to WSL on this machine")
 
     print("\nTamper guard")
+    tamper_id = str(uuid.uuid4())
     rc_job = subprocess.Popen([WSL, "-d", DISTRO, "-u", "root", "--exec", "/usr/local/sbin/volcore-run", "run",
-                               "--id", str(uuid.uuid4()), "--image", PY, "--cpus-milli", "1000", "--memory-mb", "256",
+                               "--id", tamper_id, "--image", PY, "--cpus-milli", "1000", "--memory-mb", "256",
                                "--pids", "64", "--scratch-mb", "64", "--timeout", "120", "--network", "none", "--gpu", "0"],
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=ENV)
     rc_job.stdin.write(bundle(["python", "-c", "import time; time.sleep(100)"]))
@@ -237,6 +285,8 @@ def run_checks():
     check("interactive shell kills the running job", rc not in (None, 0), rc)
     status = wsl("-d", DISTRO, "-u", "root", "--exec", "/usr/local/sbin/volcore-run", "status").stdout.decode()
     check("tamper event recorded", "tamper=1" in status, [l for l in status.splitlines() if "tamper" in l])
+    rc, _, err = collect(tamper_id)
+    check("outputs of a job that was tampered with are refused", rc == 75, (rc, err[-200:]))
 
 
 if __name__ == "__main__":

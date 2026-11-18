@@ -1,0 +1,59 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+
+/** What the Salad backup is doing, as reported by the native host. */
+export type SaladPhase = "off" | "earning" | "paused-for-job" | "error";
+
+export interface SaladStatus {
+  installed: boolean;
+  backupOn: boolean;
+  saladRunning: boolean;
+  gpuUsedMib: number | null;
+  gpuIdle: boolean;
+  jobRunning: boolean;
+  phase: SaladPhase;
+  message: string;
+}
+
+export const saladStatus = () => invoke<SaladStatus>("salad_status");
+export const setSaladBackup = (enabled: boolean) => invoke<void>("salad_set_backup", { enabled });
+
+/** Fires whenever the native host's Salad state changes (not on every poll). */
+export function onSaladStatus(handler: (status: SaladStatus) => void): Promise<UnlistenFn> {
+  return listen<SaladStatus>("salad-status", (event) => handler(event.payload));
+}
+
+/** Short badge for the Settings card. */
+export function saladBadge(status: SaladStatus | null): string {
+  if (!status) return "Checking";
+  if (!status.installed && !status.saladRunning) return "Not installed";
+  if (!status.backupOn) return "Off";
+  if (status.phase === "error") return "Needs attention";
+  if (status.phase === "paused-for-job") return "Paused for job";
+  return status.saladRunning ? "Earning" : "Starting";
+}
+
+export interface SaladActivity {
+  title: string;
+  detail: string;
+  tone: "positive" | "neutral" | "warning";
+}
+
+/** Activity-log entry for a phase change worth telling the owner about, or null. */
+export function saladActivityFor(previous: SaladStatus | null, next: SaladStatus): SaladActivity | null {
+  if (previous?.phase === next.phase) return null;
+  if (next.phase === "paused-for-job") {
+    return {
+      title: "Salad paused for a Volcore job",
+      detail: "Salad was closed so the GPU is free for this job. It starts again when the job ends.",
+      tone: "neutral",
+    };
+  }
+  if (next.phase === "error") {
+    return { title: "Salad backup needs attention", detail: next.message, tone: "warning" };
+  }
+  if (next.phase === "earning" && (previous?.phase === "paused-for-job" || previous?.phase === "error")) {
+    return { title: "Salad is earning again", detail: next.message, tone: "positive" };
+  }
+  return null;
+}

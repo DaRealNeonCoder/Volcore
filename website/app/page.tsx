@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight, Cpu, Gauge, Layers3, Server, ShieldCheck, Sparkles, Zap } from "lucide-react";
-import { listings } from "@/lib/listings";
+import { HOST_STATUS_LABEL, hostTitle } from "@/lib/renter-api";
+import { fetchPublicHosts } from "@/lib/volcore-server";
 
 function CubeMark({ small = false }: { small?: boolean }) {
   return (
@@ -38,7 +39,13 @@ function PreviewCard({ title, label, icon }: { title: string; label: string; ico
   );
 }
 
-export default function HomePage() {
+export const dynamic = "force-dynamic";
+
+export default async function HomePage() {
+  // Machines come from the coordination server. Nothing is shown when it is unreachable.
+  const { hosts: networkHosts } = await fetchPublicHosts();
+  const featuredHosts = networkHosts.filter((host) => host.status !== "offline" && host.hardware).slice(0, 3);
+
   return (
     <div className="overflow-hidden">
       <section className="relative min-h-[700px] border-b border-white/10 bg-[#111217] pt-28 sm:min-h-[760px] sm:pt-36">
@@ -100,27 +107,33 @@ export default function HomePage() {
             <div className="rounded-3xl border border-white/10 bg-[#15161d] p-5 sm:p-7">
               <div className="mb-8 flex items-start justify-between">
                 <div>
-                  <div className="mb-2 flex items-center gap-2 text-[10px] uppercase tracking-[0.16em] text-[#737580]"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Live demo inventory</div>
-                  <h3 className="text-2xl font-medium tracking-tight text-white">Popular right now</h3>
+                  <div className="mb-2 flex items-center gap-2 text-[10px] uppercase tracking-[0.16em] text-[#737580]"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Live from the network</div>
+                  <h3 className="text-2xl font-medium tracking-tight text-white">Online right now</h3>
                 </div>
                 <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-[11px] text-[#93949e]">Sort: Recommended</div>
               </div>
               <div className="divide-y divide-white/10">
-                {listings.slice(0, 3).map((listing) => (
-                  <Link href={`/marketplace/machines/${listing.id}`} key={listing.id} className="group grid gap-4 py-4 first:pt-0 last:pb-0 sm:grid-cols-[1fr_auto] sm:items-center">
-                    <div className="flex items-center gap-3">
-                      <div className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br ${listing.accent}`}><Cpu size={18} className="text-white/80" /></div>
-                      <div>
-                        <div className="text-sm font-medium text-white group-hover:text-[var(--volcano-bright)]">{listing.name}</div>
-                        <div className="mt-1 text-xs text-[#777984]">{listing.chip} · {listing.region.split(" · ")[0]}</div>
+                {featuredHosts.length === 0 ? (
+                  <div className="py-6 text-sm leading-6 text-[#858691]">No machines are online right now. <Link href="/marketplace" className="text-[var(--volcano-bright)] hover:underline">Open the marketplace</Link> to see the latest list.</div>
+                ) : null}
+                {featuredHosts.map((host) => {
+                  const rate = host.rates ? (host.gpuAvailable && host.hardware?.gpuName ? host.rates.gpuPerHour : host.rates.cpuPerHour) : null;
+                  return (
+                    <Link href={`/marketplace/machines/${host.id}`} key={host.id} className="group grid gap-4 py-4 first:pt-0 last:pb-0 sm:grid-cols-[1fr_auto] sm:items-center">
+                      <div className="flex items-center gap-3">
+                        <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[var(--volcano)] to-[var(--volcano-muted)]"><Cpu size={18} className="text-white/80" /></div>
+                        <div>
+                          <div className="text-sm font-medium text-white group-hover:text-[var(--volcano-bright)]">{hostTitle(host)}</div>
+                          <div className="mt-1 text-xs text-[#777984]">{host.tier === "verified" ? "Verified" : "Community"} host</div>
+                        </div>
                       </div>
-                    </div>
-                    <div className="flex items-center justify-between gap-8 sm:block sm:text-right">
-                      <span className="text-[11px] text-emerald-400">{listing.availability}</span>
-                      <div className="mt-1 text-sm text-white">${listing.price.toFixed(2)}<span className="text-xs text-[#777984]"> / hr</span></div>
-                    </div>
-                  </Link>
-                ))}
+                      <div className="flex items-center justify-between gap-8 sm:block sm:text-right">
+                        <span className="text-[11px] text-emerald-400">{HOST_STATUS_LABEL[host.status]}</span>
+                        <div className="mt-1 text-sm text-white">{rate === null ? "—" : `$${rate.toFixed(2)}`}<span className="text-xs text-[#777984]"> / hr</span></div>
+                      </div>
+                    </Link>
+                  );
+                })}
               </div>
             </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
@@ -132,7 +145,7 @@ export default function HomePage() {
               <div className="rounded-3xl border border-white/10 bg-[#1a1b23] p-6">
                 <div className="mb-8 flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--volcano)]/15 text-[var(--volcano-bright)]"><Layers3 size={19} /></div>
                 <h3 className="text-lg font-medium text-white">Make the next move</h3>
-                <p className="mt-2 max-w-[270px] text-sm leading-6 text-[#858691]">Save a machine for later, then deploy when the platform is ready.</p>
+                <p className="mt-2 max-w-[270px] text-sm leading-6 text-[#858691]">Save a machine for later, then run a job on it when you need it.</p>
               </div>
             </div>
           </div>

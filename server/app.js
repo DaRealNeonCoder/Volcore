@@ -8,6 +8,10 @@
 //    jobs, scripts or results.
 //  - Sandbox integrity / tamper reports quarantine a provider and hold its
 //    payouts until reviewed.
+//  - Money: renters hold prepaid credits. A job escrows its maximum cost when
+//    a host accepts it and settles with the metered cost. Provider earnings are
+//    recorded per job and paid out in batches (see lib/payouts.js). The SQLite
+//    store (lib/store.js) is the single source of truth for all of it.
 
 import express from 'express';
 import cors from 'cors';
@@ -18,21 +22,69 @@ import { WebSocketServer } from 'ws';
 import { signManifest, publicKeyB64 } from './lib/signing.js';
 import { buildJobSpec, createManifest, fitsPolicy, sanitizePolicy, ValidationError } from './lib/manifest.js';
 import { newToken, hashToken, safeEqualHex, requireInternalKey, requireRenter, rateLimit } from './lib/auth.js';
-import { ProviderStore, TRUST, adjustTrust } from './lib/store.js';
+import { openStore, TRUST, adjustTrust } from './lib/store.js';
+import { runPayouts, createPayoutProcessor, PayoutError } from './lib/payouts.js';
+import { pickProvider } from './lib/matching.js';
+import { newLinkCode, normalizeLinkCode, LINK_CODE_LENGTH, LINK_CODE_TTL_MS, LINK_CODE_COOLDOWN_MS } from './lib/link-codes.js';
+import { startOnboarding, accountReadiness, OnboardingError } from './lib/stripe-onboarding.js';
 
 const MAX_RESULT_CHARS = 1024 * 1024;
+// Output files a job may return (the desktop app enforces the same limits).
+const MAX_OUTPUT_FILES = 50;
+const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
+const OUTPUT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+// Room for the text output plus 2 MiB of files, base64 encoded, in one message.
+const WS_MAX_PAYLOAD = 8 * 1024 * 1024;
 const AUTH_TIMEOUT_MS = 10_000;
 const HEARTBEAT_STALE_MS = 90_000;
 const RUN_GRACE_SECS = 1200; // image pull + setup on top of the job's own limit
 const RATE = { cpuPerHour: 0.10, gpuPerHour: 0.50 };
+const TERMINAL = new Set(['completed', 'failed', 'cancelled', 'declined', 'expired']);
 
 const str = (v, max = 200) => (typeof v === 'string' ? v.slice(0, max) : '');
 const num = (v) => (Number.isFinite(v) ? v : null);
+
+// Checks the output files a provider sent with a job result. Names must be
+// flat and simple, sizes are capped, and the hash is computed here, not taken
+// from the provider. Anything wrong is dropped and explained in `notes`.
+function parseJobOutputs(list, notes) {
+  const problems = Array.isArray(notes)
+    ? notes.filter((n) => typeof n === 'string').slice(0, 10).map((n) => str(n, 300))
+    : [];
+  const files = [];
+  if (!Array.isArray(list)) return { files, notes: problems };
+  if (list.length > MAX_OUTPUT_FILES) {
+    problems.push(`more than ${MAX_OUTPUT_FILES} files: the rest were not kept`);
+  }
+  const seen = new Set();
+  let total = 0;
+  for (const item of list.slice(0, MAX_OUTPUT_FILES)) {
+    const name = typeof item?.name === 'string' ? item.name : '';
+    if (!OUTPUT_NAME.test(name) || name.includes('..') || seen.has(name)) {
+      problems.push(`${str(name, 40) || 'a file'} was not kept: unsupported name`);
+      continue;
+    }
+    if (typeof item.contentBase64 !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(item.contentBase64)) {
+      problems.push(`${name} was not kept: the contents were not valid`);
+      continue;
+    }
+    const content = Buffer.from(item.contentBase64, 'base64');
+    if (total + content.length > MAX_OUTPUT_BYTES) {
+      problems.push(`the files are over 2 MiB: ${name} and the rest were not kept`);
+      break;
+    }
+    total += content.length;
+    seen.add(name);
+    files.push({ name, content, sha256: crypto.createHash('sha256').update(content).digest('hex') });
+  }
+  return { files, notes: problems };
+}
 
 function sanitizeHardware(h) {
   if (!h || typeof h !== 'object') return null;
   return {
     cpuName: str(h.cpuName), cpuCores: num(h.cpuCores), ramTotalGb: num(h.ramTotalGb),
+    storageTotalGb: num(h.storageTotalGb),
     gpuName: str(h.gpuName), gpuMemoryGb: num(h.gpuMemoryGb), os: str(h.os, 100),
   };
 }
@@ -43,11 +95,18 @@ export function createVolcoreServer(config) {
     internalApiKey,          // website backend -> server
     adminApiKey,             // ops
     allowedOrigins = [],
-    store = new ProviderStore(null),
+    store = openStore(':memory:'),
+    payoutMode = 'dry_run',  // 'dry_run' records batches and moves no money; 'stripe_connect' transfers
+    stripeSecretKey,
+    fetchImpl = globalThis.fetch, // injectable so tests never call Stripe
+    payoutOnboarding = {},   // { returnUrl, refreshUrl, country } for Stripe's hosted onboarding
+    payoutRequestCooldownMs = 10_000, // one Stripe lookup per host this often
+    linkCodeCooldownMs = LINK_CODE_COOLDOWN_MS, // one new link code per host this often
     trustProxy = false,
     enrollLimit = { windowMs: 3_600_000, max: 5 }, // per IP
     log = console,
   } = config;
+  const processor = createPayoutProcessor({ mode: payoutMode, stripeSecretKey, fetchImpl });
 
   const app = express();
   app.disable('x-powered-by');
@@ -65,16 +124,20 @@ export function createVolcoreServer(config) {
   app.use(express.json({ limit: '12mb' }));
 
   const server = createServer(app);
+  // Only live connections live here; everything that must survive a restart is in the store.
   const live = new Map();     // providerId -> { ws, hardware, policy, sandbox, lastSeen, busyJobId }
-  const jobs = new Map();     // jobId -> job
   const publicClients = new Set();
+  const payoutRequestedAt = new Map(); // providerId -> time of its last payout_account_request
+  const linkCodeRequestedAt = new Map(); // providerId -> time of its last link_code_request
 
   // --- helpers ---------------------------------------------------------------
 
   const send = (ws, event, data) => { if (ws?.readyState === 1) ws.send(JSON.stringify({ event, data })); };
+  const getJob = (id) => store.jobs.get(id);
+  const saveJob = (job) => store.jobs.put(job);
 
   function publicProvider(id) {
-    const rec = store.get(id);
+    const rec = store.providers.get(id);
     const l = live.get(id);
     return {
       id,
@@ -84,6 +147,8 @@ export function createVolcoreServer(config) {
       hardware: l?.hardware ?? rec?.hardware ?? null,
       gpuAvailable: !!(l?.policy?.allowGpu && l?.sandbox?.gpu),
       lastSeen: l?.lastSeen ?? rec?.lastSeen ?? null,
+      // What a renter is charged per hour of runtime. Same numbers the escrow uses.
+      rates: { cpuPerHour: RATE.cpuPerHour, gpuPerHour: RATE.gpuPerHour },
     };
   }
 
@@ -101,32 +166,91 @@ export function createVolcoreServer(config) {
     };
   }
 
+  const round6 = (n) => Math.round(n * 1e6) / 1e6;
+
+  // What a job has cost so far at the provider's rate, never above its reservation.
+  function meteredAmount(job, now = Date.now()) {
+    if (!job.startedAt) return 0;
+    const hours = (now - job.startedAt) / 3_600_000;
+    return round6(Math.min(job.payoutAmount, hours * (job.limits.gpu ? RATE.gpuPerHour : RATE.cpuPerHour)));
+  }
+
+  // Settles a job exactly once (the store enforces it): charges `billed` up to
+  // the reservation, releases the rest, and records the host's earning.
+  function settleJob(job, billed, { held = false } = {}) {
+    const amount = round6(Math.min(job.payoutAmount, Math.max(0, billed)));
+    store.settleJob(job, amount, { held, now: Date.now() });
+  }
+
+  // Everything the matcher needs, per connected provider.
+  function candidates() {
+    return [...live].map(([id, l]) => {
+      const rec = store.providers.get(id) ?? {};
+      return {
+        id,
+        tier: rec.tier ?? 'community',
+        trustScore: rec.trustScore ?? TRUST.initial,
+        quarantined: !!rec.quarantined,
+        sandboxOk: !!l.sandbox?.ok,
+        gpu: !!l.sandbox?.gpu,
+        busy: !!l.busyJobId,
+        policy: l.policy,
+      };
+    });
+  }
+
   function quarantine(providerId, reason) {
-    const rec = store.update(providerId, (r) => {
+    const rec = store.providers.update(providerId, (r) => {
       if (!r.quarantined) adjustTrust(r, TRUST.tamper);
       r.quarantined = true;
       r.quarantineReason = reason;
       r.quarantinedAt = Date.now();
     });
     if (!rec) return;
-    for (const job of jobs.values()) {
+    store.payouts.hold(providerId, Date.now());
+    for (const job of store.jobs.listInFlight()) {
       if (job.providerId !== providerId) continue;
-      if (job.payoutStatus === 'pending') job.payoutStatus = 'held';
-      if (job.status === 'offered' || job.status === 'running') {
-        finishJob(job, 'failed', { error: 'provider quarantined' });
-        send(live.get(providerId)?.ws, 'job_cancel', { jobId: job.id });
-      }
+      // Provider fault: the renter is not charged for a host we can't trust.
+      finishJob(job, 'failed', { error: 'provider quarantined' });
+      settleJob(job, 0);
+      send(live.get(providerId)?.ws, 'job_cancel', { jobId: job.id });
     }
     log.warn(`provider ${providerId} quarantined: ${reason}`);
     broadcastProvider(providerId);
   }
 
   function finishJob(job, status, extra = {}) {
-    if (['completed', 'failed', 'cancelled', 'declined', 'expired'].includes(job.status)) return;
+    if (TERMINAL.has(job.status)) return;
     Object.assign(job, extra, { status, completedAt: Date.now() });
+    saveJob(job);
     const l = live.get(job.providerId);
     if (l?.busyJobId === job.id) l.busyJobId = null;
     broadcastProvider(job.providerId);
+  }
+
+  // Hosted Stripe onboarding for a provider's payout account. Says "ready" when
+  // Stripe can pay the host, otherwise gives a link to finish onboarding.
+  async function payoutAccountFor(providerId) {
+    if (payoutMode !== 'stripe_connect') {
+      return { status: 'unavailable', message: 'Payouts are not enabled on this server yet.' };
+    }
+    if (!payoutOnboarding.returnUrl || !payoutOnboarding.refreshUrl) {
+      return { status: 'unavailable', message: 'Payout onboarding is not configured on this server.' };
+    }
+    const rec = store.providers.get(providerId);
+    if (!rec) return { status: 'unavailable', message: 'This machine is not enrolled.' };
+    if (rec.stripeAccountId) {
+      const { payoutsEnabled } = await accountReadiness({ secretKey: stripeSecretKey, fetchImpl, accountId: rec.stripeAccountId });
+      if (payoutsEnabled) return { status: 'ready' };
+    }
+    const link = await startOnboarding({
+      secretKey: stripeSecretKey, fetchImpl, providerId, accountId: rec.stripeAccountId ?? null,
+      returnUrl: payoutOnboarding.returnUrl, refreshUrl: payoutOnboarding.refreshUrl, country: payoutOnboarding.country,
+    });
+    if (link.accountId !== rec.stripeAccountId) {
+      store.providers.update(providerId, (r) => { r.stripeAccountId = link.accountId; });
+    }
+    return { status: 'onboarding', url: link.url, expiresAt: link.expiresAt };
   }
 
   // --- provider websocket ----------------------------------------------------
@@ -135,7 +259,7 @@ export function createVolcoreServer(config) {
     const { event, data = {} } = msg ?? {};
     if (!state.providerId) {
       if (event !== 'auth') return ws.close(4401, 'auth required');
-      const rec = store.get(str(data.providerId, 64));
+      const rec = store.providers.get(str(data.providerId, 64));
       if (!rec || !safeEqualHex(hashToken(data.token ?? ''), rec.tokenHash)) {
         return ws.close(4401, 'invalid credentials');
       }
@@ -158,7 +282,7 @@ export function createVolcoreServer(config) {
       case 'provider_register': {
         l.hardware = sanitizeHardware(data.hardware);
         l.policy = sanitizePolicy(data.policy);
-        store.update(id, (r) => { r.hardware = l.hardware; r.lastSeen = l.lastSeen; });
+        store.providers.update(id, (r) => { r.hardware = l.hardware; r.lastSeen = l.lastSeen; });
         broadcastProvider(id);
         break;
       }
@@ -178,25 +302,29 @@ export function createVolcoreServer(config) {
       }
       case 'job_accept':
       case 'job_start': {
-        const job = jobs.get(str(data.jobId, 64));
+        const job = getJob(str(data.jobId, 64));
         if (!job || job.providerId !== id || job.status !== 'offered') return;
         job.status = 'running';
         job.startedAt = Date.now();
+        saveJob(job);
         break;
       }
       case 'job_decline': {
-        const job = jobs.get(str(data.jobId, 64));
+        const job = getJob(str(data.jobId, 64));
         if (!job || job.providerId !== id || job.status !== 'offered') return;
         finishJob(job, 'declined', { error: str(data.reason, 300) || 'declined by provider' });
+        settleJob(job, 0);
         break;
       }
       case 'job_result': {
-        const job = jobs.get(str(data.jobId, 64));
+        const job = getJob(str(data.jobId, 64));
         if (!job || job.providerId !== id || job.status !== 'running') return;
         const exitCode = Number.isInteger(data.exitCode) ? data.exitCode : null;
-        const durationHours = (Date.now() - job.startedAt) / 3_600_000;
-        const billed = Math.min(job.payoutAmount, durationHours * (job.limits.gpu ? RATE.gpuPerHour : RATE.cpuPerHour));
-        const rec = store.get(id);
+        const rec = store.providers.get(id);
+        const outputs = parseJobOutputs(data.outputs, data.outputNotes);
+        // Stored before the job is marked finished, so a renter who sees the
+        // result can always download its files.
+        store.transaction(() => store.outputs.putAll(job.id, outputs.files));
         finishJob(job, exitCode === 0 ? 'completed' : 'failed', {
           result: {
             exitCode,
@@ -204,11 +332,65 @@ export function createVolcoreServer(config) {
             stderr: str(data.stderr, MAX_RESULT_CHARS),
             timedOut: data.timedOut === true,
             outputTruncated: data.outputTruncated === true,
+            outputNotes: outputs.notes,
           },
-          billedAmount: Math.round(billed * 1e6) / 1e6,
-          payoutStatus: rec?.quarantined ? 'held' : 'pending',
         });
-        store.update(id, (r) => { adjustTrust(r, TRUST.completed); r.completedJobs = (r.completedJobs ?? 0) + 1; });
+        // The job ran, so the renter pays for the metered time and the host earns it.
+        settleJob(job, meteredAmount(job), { held: !!rec?.quarantined });
+        store.providers.update(id, (r) => { adjustTrust(r, TRUST.completed); r.completedJobs = (r.completedJobs ?? 0) + 1; });
+        break;
+      }
+      case 'provider_earnings_request':
+        send(ws, 'provider_earnings', store.payouts.summaryFor(id));
+        break;
+      case 'redeem_invite': {
+        // Invite codes are 256-bit random values, so guessing one is not practical.
+        const code = str(data.code, 200);
+        const now = Date.now();
+        const redeemed = code
+          ? store.transaction(() => {
+            const invite = store.invites.redeem(hashToken(code), id, now);
+            if (invite) store.providers.update(id, (r) => { r.tier = invite.tier; });
+            return invite;
+          })
+          : null;
+        send(ws, 'invite_result', redeemed
+          ? { ok: true, tier: redeemed.tier }
+          : { ok: false, error: 'That invite code is not valid, has expired, or was already used.' });
+        break;
+      }
+      case 'payout_account_request': {
+        // Each request can call Stripe, so one host cannot ask over and over.
+        const now = Date.now();
+        if (now - (payoutRequestedAt.get(id) ?? 0) < payoutRequestCooldownMs) {
+          send(ws, 'payout_account', { status: 'error', message: 'Wait a few seconds before checking payout setup again.' });
+          break;
+        }
+        payoutRequestedAt.set(id, now);
+        payoutAccountFor(id)
+          .then((reply) => send(ws, 'payout_account', reply))
+          .catch((err) => {
+            if (!(err instanceof OnboardingError)) log.error(err);
+            send(ws, 'payout_account', {
+              status: 'error',
+              message: err instanceof OnboardingError ? err.message : 'Could not reach the payment provider. Try again later.',
+            });
+          });
+        break;
+      }
+      case 'link_code_request': {
+        // The owner enters this code on the website to claim the machine. A new
+        // request replaces the previous code; the cooldown stops bursts.
+        const now = Date.now();
+        if (now - (linkCodeRequestedAt.get(id) ?? 0) < linkCodeCooldownMs) {
+          send(ws, 'link_code', { ok: false, error: 'Wait a few seconds before asking for another code.' });
+          break;
+        }
+        linkCodeRequestedAt.set(id, now);
+        const code = newLinkCode();
+        const expiresAt = now + LINK_CODE_TTL_MS;
+        store.linkCodes.issue({ codeHash: hashToken(normalizeLinkCode(code)), providerId: id, now, expiresAt });
+        send(ws, 'link_code', { ok: true, code, expiresAt });
         break;
       }
       default:
@@ -216,7 +398,7 @@ export function createVolcoreServer(config) {
     }
   }
 
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: WS_MAX_PAYLOAD });
 
   server.on('upgrade', (req, socket, head) => {
     const { pathname } = new URL(req.url, 'http://localhost');
@@ -232,7 +414,7 @@ export function createVolcoreServer(config) {
     wss.handleUpgrade(req, socket, head, (ws) => {
       if (pathname === '/ws/public') {
         publicClients.add(ws);
-        send(ws, 'providers_list', store.all().map((r) => publicProvider(r.id)));
+        send(ws, 'providers_list', store.providers.list().map((r) => publicProvider(r.id)));
         ws.on('message', () => {}); // read-only feed
         ws.on('close', () => publicClients.delete(ws));
         return;
@@ -259,9 +441,9 @@ export function createVolcoreServer(config) {
   app.get('/api/health', (req, res) => res.json({ ok: true }));
   app.get('/api/signing-key', (req, res) => res.json({ publicKey: publicKeyB64(signingKey) }));
 
-  app.get('/api/providers', (req, res) => res.json(store.all().map((r) => publicProvider(r.id))));
+  app.get('/api/providers', (req, res) => res.json(store.providers.list().map((r) => publicProvider(r.id))));
   app.get('/api/providers/:id', (req, res) => {
-    if (!store.get(req.params.id)) return res.status(404).json({ error: 'provider not found' });
+    if (!store.providers.get(req.params.id)) return res.status(404).json({ error: 'provider not found' });
     res.json(publicProvider(req.params.id));
   });
 
@@ -270,7 +452,7 @@ export function createVolcoreServer(config) {
   app.post('/api/providers/enroll', rateLimit(enrollLimit), (req, res) => {
     const id = `prov_${crypto.randomUUID().replace(/-/g, '')}`;
     const token = newToken();
-    store.put({
+    store.providers.put({
       id, tokenHash: hashToken(token), createdAt: Date.now(), tier: 'community',
       trustScore: TRUST.initial, quarantined: false, completedJobs: 0, hardware: null,
     });
@@ -291,18 +473,29 @@ export function createVolcoreServer(config) {
       if (e instanceof ValidationError) return res.status(400).json({ error: e.message });
       throw e;
     }
-    const providerId = str(req.body?.providerId, 64);
-    const rec = store.get(providerId);
-    const l = live.get(providerId);
-    if (!rec || !l) return res.status(409).json({ error: 'provider is offline' });
-    if (rec.quarantined) return res.status(409).json({ error: 'provider is not accepting work' });
-    if (!l.sandbox?.ok) return res.status(409).json({ error: 'provider sandbox is not healthy' });
-    if (l.busyJobId) return res.status(409).json({ error: 'provider is busy' });
-    if (spec.limits.gpu && !l.sandbox.gpu) return res.status(409).json({ error: 'provider has no GPU available' });
-    if (!fitsPolicy(spec.limits, spec.network, l.policy)) return res.status(409).json({ error: 'job exceeds what this provider shares' });
-
+    // Maximum cost: the job at its full time limit. This is escrowed up front.
     const hours = spec.limits.timeoutSecs / 3600;
-    const payoutAmount = Math.round(hours * (spec.limits.gpu ? RATE.gpuPerHour : RATE.cpuPerHour) * 1e6) / 1e6;
+    const payoutAmount = round6(hours * (spec.limits.gpu ? RATE.gpuPerHour : RATE.cpuPerHour));
+
+    // A named provider is checked exactly as before. Without one, the server
+    // matches the best eligible online provider.
+    const named = str(req.body?.providerId, 64);
+    let providerId;
+    if (named) {
+      const rec = store.providers.get(named);
+      const l = live.get(named);
+      if (!rec || !l) return res.status(409).json({ error: 'provider is offline' });
+      if (rec.quarantined) return res.status(409).json({ error: 'provider is not accepting work' });
+      if (!l.sandbox?.ok) return res.status(409).json({ error: 'provider sandbox is not healthy' });
+      if (l.busyJobId) return res.status(409).json({ error: 'provider is busy' });
+      if (spec.limits.gpu && !l.sandbox.gpu) return res.status(409).json({ error: 'provider has no GPU available' });
+      if (!fitsPolicy(spec.limits, spec.network, l.policy)) return res.status(409).json({ error: 'job exceeds what this provider shares' });
+      providerId = named;
+    } else {
+      providerId = pickProvider(candidates(), spec);
+      if (!providerId) return res.status(409).json({ error: 'no provider is available for this job right now' });
+    }
+
     const manifest = createManifest(spec, { providerId, payoutAmount });
     const offer = signManifest(manifest, signingKey);
 
@@ -311,31 +504,123 @@ export function createVolcoreServer(config) {
     const job = {
       id: manifest.jobId, renterId: req.renterId, providerId, image: spec.image, limits: spec.limits,
       network: spec.network, payoutAmount, status: 'offered', createdAt: Date.now(),
-      offerExpiresAt: manifest.expiresAt * 1000, payoutStatus: 'none',
+      startedAt: null, completedAt: null, error: null, result: null, billedAmount: null,
+      offerExpiresAt: manifest.expiresAt * 1000,
     };
-    jobs.set(job.id, job);
+    // The renter must be able to cover the maximum cost before anything runs.
+    // The escrow and the job are saved in one transaction.
+    if (!store.reserveForJob(job)) {
+      const { available } = store.renterBalance(req.renterId);
+      return res.status(402).json({ error: `not enough credits: this job can cost up to ${payoutAmount} and you have ${available} available` });
+    }
+    const l = live.get(providerId);
     l.busyJobId = job.id;
     send(l.ws, 'job_offer', { jobId: job.id, offer });
     broadcastProvider(providerId);
     res.status(201).json(renterView(job));
   });
 
+  renter.get('/billing', (req, res) => {
+    res.json(store.renterSummary(req.renterId));
+  });
+
   renter.get('/jobs', (req, res) => {
-    res.json([...jobs.values()].filter((j) => j.renterId === req.renterId).map(renterView));
+    res.json(store.jobs.listForRenter(req.renterId).map((job) => ({ ...renterView(job), outputs: store.outputs.list(job.id) })));
   });
 
   renter.get('/jobs/:id', (req, res) => {
-    const job = jobs.get(req.params.id);
+    const job = getJob(req.params.id);
     if (!job || job.renterId !== req.renterId) return res.status(404).json({ error: 'job not found' });
-    res.json(renterView(job));
+    res.json({ ...renterView(job), outputs: store.outputs.list(job.id) });
+  });
+
+  renter.get('/jobs/:id/outputs/:name', (req, res) => {
+    const job = getJob(req.params.id);
+    if (!job || job.renterId !== req.renterId) return res.status(404).json({ error: 'job not found' });
+    const file = store.outputs.get(job.id, req.params.name);
+    if (!file) return res.status(404).json({ error: 'file not found' });
+    // Names were checked when stored (flat, no quotes), so the header is safe.
+    res.set({
+      'Content-Type': 'application/octet-stream',
+      'Content-Disposition': `attachment; filename="${file.name}"`,
+      'Content-Length': String(file.size),
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'no-store',
+    });
+    res.send(Buffer.from(file.content));
   });
 
   renter.post('/jobs/:id/cancel', (req, res) => {
-    const job = jobs.get(req.params.id);
+    const job = getJob(req.params.id);
     if (!job || job.renterId !== req.renterId) return res.status(404).json({ error: 'job not found' });
+    if (TERMINAL.has(job.status)) return res.status(409).json({ error: 'job already finished' });
+    const wasRunning = job.status === 'running';
     send(live.get(job.providerId)?.ws, 'job_cancel', { jobId: job.id });
+    // Cancelled before it started: nothing is charged. Cancelled while running: the time used is charged.
+    const billed = wasRunning ? meteredAmount(job) : 0;
     finishJob(job, 'cancelled');
+    settleJob(job, billed, { held: !!store.providers.get(job.providerId)?.quarantined });
     res.json(renterView(job));
+  });
+
+  // Machines this renter has linked from the desktop app. Earnings come from the ledger.
+  renter.get('/hosts', (req, res) => {
+    res.json(store.providers.listOwnedBy(req.renterId).map((rec) => ({
+      ...publicProvider(rec.id),
+      quarantined: rec.quarantined,
+      quarantineReason: rec.quarantineReason ?? null,
+      completedJobs: rec.completedJobs,
+      earnings: store.payouts.summaryFor(rec.id, 10),
+    })));
+  });
+
+  // The owner enters the code shown in Volcore Host. Codes work once, and a
+  // machine already linked to another account cannot be taken over.
+  renter.post('/hosts/claim', (req, res) => {
+    const code = normalizeLinkCode(req.body?.code);
+    if (code.length !== LINK_CODE_LENGTH) {
+      return res.status(400).json({ error: `Enter the ${LINK_CODE_LENGTH}-character code shown in Volcore Host.` });
+    }
+    const now = Date.now();
+    const codeHash = hashToken(code);
+    const outcome = store.transaction(() => {
+      const providerId = store.linkCodes.find(codeHash, now);
+      if (!providerId) return { status: 400, error: 'That code is not valid or has expired. Ask Volcore Host for a new one.' };
+      const rec = store.providers.get(providerId);
+      if (!rec) return { status: 400, error: 'That code is not valid or has expired. Ask Volcore Host for a new one.' };
+      if (rec.ownerRenterId && rec.ownerRenterId !== req.renterId) {
+        return { status: 409, error: 'This machine is already linked to another account.' };
+      }
+      store.linkCodes.consume(codeHash, now);
+      store.providers.update(providerId, (r) => { r.ownerRenterId = req.renterId; });
+      return { status: 201, providerId };
+    });
+    if (outcome.error) return res.status(outcome.status).json({ error: outcome.error });
+    res.status(201).json({ ...publicProvider(outcome.providerId), linked: true });
+  });
+
+  renter.delete('/hosts/:id', (req, res) => {
+    const rec = store.providers.get(req.params.id);
+    if (!rec || rec.ownerRenterId !== req.renterId) return res.status(404).json({ error: 'machine not found' });
+    store.providers.update(rec.id, (r) => { r.ownerRenterId = null; });
+    res.json({ ok: true });
+  });
+
+  renter.get('/favorites', (req, res) => {
+    const saved = store.favorites.listFor(req.renterId).filter((f) => store.providers.get(f.providerId));
+    res.json(saved.map((f) => ({ providerId: f.providerId, savedAt: f.savedAt, host: publicProvider(f.providerId) })));
+  });
+
+  // Saving is idempotent: saving twice keeps one favorite.
+  renter.put('/favorites/:providerId', (req, res) => {
+    if (!store.providers.get(req.params.providerId)) return res.status(404).json({ error: 'machine not found' });
+    store.favorites.put(req.renterId, req.params.providerId, Date.now());
+    res.json({ ok: true, providerId: req.params.providerId });
+  });
+
+  renter.delete('/favorites/:providerId', (req, res) => {
+    store.favorites.delete(req.renterId, req.params.providerId);
+    res.json({ ok: true });
   });
 
   app.use('/api/renter', renter);
@@ -344,23 +629,66 @@ export function createVolcoreServer(config) {
 
   const admin = express.Router();
   admin.use(requireInternalKey(adminApiKey));
-  admin.get('/providers', (req, res) => res.json(store.all().map(({ tokenHash, ...r }) => r)));
+  admin.get('/providers', (req, res) => res.json(store.providers.list().map(({ tokenHash, ...r }) => r)));
   admin.post('/providers/:id/clear-quarantine', (req, res) => {
-    const rec = store.update(req.params.id, (r) => { r.quarantined = false; r.quarantineReason = null; });
+    const rec = store.providers.update(req.params.id, (r) => { r.quarantined = false; r.quarantineReason = null; });
     if (!rec) return res.status(404).json({ error: 'provider not found' });
-    for (const job of jobs.values()) if (job.providerId === rec.id && job.payoutStatus === 'held') job.payoutStatus = 'pending';
+    store.payouts.release(rec.id, Date.now());
     broadcastProvider(rec.id);
+    res.json({ ok: true });
+  });
+  // Prepaid credits. There is no card payment yet, so an operator grants them.
+  admin.post('/renters/:id/credits', (req, res) => {
+    const renterId = req.params.id;
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(renterId)) return res.status(400).json({ error: 'invalid renter id' });
+    const amount = req.body?.amount;
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 10_000) return res.status(400).json({ error: 'amount must be greater than 0 and at most 10000' });
+    res.status(201).json(store.grantCredits(renterId, round6(amount), str(req.body?.note, 200)));
+  });
+  // Runs a payout batch for each provider whose pending earnings reach the minimum
+  // ($1), or any amount with force. In dry_run mode the batch is recorded and no
+  // money moves. Unfinished batches are retried with the same idempotency key.
+  admin.post('/payouts/run', async (req, res, next) => {
+    try {
+      const results = await runPayouts(store, processor, { force: req.body?.force === true });
+      res.json({ mode: processor.name, results });
+    } catch (err) {
+      if (err instanceof PayoutError) return res.status(409).json({ error: err.message });
+      next(err);
+    }
+  });
+  // Invite codes onboard vetted partners as verified hosts. A code is shown once;
+  // only its hash is stored. The partner redeems it from the desktop app.
+  admin.post('/invites', (req, res) => {
+    const tier = req.body?.tier ?? 'verified';
+    if (!['community', 'verified'].includes(tier)) return res.status(400).json({ error: 'tier must be community or verified' });
+    const label = str(req.body?.label, 100).trim();
+    if (!label) return res.status(400).json({ error: 'label is required (for example the partner name)' });
+    const days = req.body?.expiresInDays ?? 14;
+    if (!Number.isInteger(days) || days < 1 || days > 30) return res.status(400).json({ error: 'expiresInDays must be a whole number from 1 to 30' });
+    const now = Date.now();
+    const code = newToken();
+    const invite = {
+      id: `inv_${crypto.randomUUID().replace(/-/g, '')}`, codeHash: hashToken(code), tier, label,
+      createdAt: now, expiresAt: now + days * 86_400_000,
+    };
+    store.invites.add(invite);
+    res.status(201).json({ id: invite.id, code, tier, label, expiresAt: invite.expiresAt });
+  });
+  admin.get('/invites', (req, res) => res.json(store.invites.list()));
+  admin.delete('/invites/:id', (req, res) => {
+    if (!store.invites.revoke(req.params.id)) return res.status(404).json({ error: 'no unused invite with that id' });
     res.json({ ok: true });
   });
   admin.post('/providers/:id/tier', (req, res) => {
     const tier = req.body?.tier;
     if (!['community', 'verified'].includes(tier)) return res.status(400).json({ error: 'tier must be community or verified' });
-    const rec = store.update(req.params.id, (r) => { r.tier = tier; });
+    const rec = store.providers.update(req.params.id, (r) => { r.tier = tier; });
     if (!rec) return res.status(404).json({ error: 'provider not found' });
     res.json({ ok: true });
   });
   admin.post('/providers/:id/revoke', (req, res) => {
-    const rec = store.update(req.params.id, (r) => { r.tokenHash = hashToken(newToken()); r.quarantined = true; r.quarantineReason = 'revoked'; });
+    const rec = store.providers.update(req.params.id, (r) => { r.tokenHash = hashToken(newToken()); r.quarantined = true; r.quarantineReason = 'revoked'; });
     if (!rec) return res.status(404).json({ error: 'provider not found' });
     live.get(rec.id)?.ws.close(4403, 'revoked');
     res.json({ ok: true });
@@ -379,16 +707,20 @@ export function createVolcoreServer(config) {
 
   const sweeper = setInterval(() => {
     const now = Date.now();
-    for (const job of jobs.values()) {
+    for (const job of store.jobs.listInFlight()) {
       if (job.status === 'offered' && now > job.offerExpiresAt) {
         finishJob(job, 'expired', { error: 'provider did not start the job in time' });
+        settleJob(job, 0);
       } else if (job.status === 'running' && now > job.startedAt + (job.limits.timeoutSecs + RUN_GRACE_SECS) * 1000) {
+        // The provider went silent: a provider fault, so the renter is not charged.
         finishJob(job, 'failed', { error: 'provider never reported a result' });
-        store.update(job.providerId, (r) => adjustTrust(r, TRUST.providerFault));
+        settleJob(job, 0);
+        store.providers.update(job.providerId, (r) => adjustTrust(r, TRUST.providerFault));
       }
-      // Forget finished jobs after a day (results are the renter's to keep).
-      if (job.completedAt && now - job.completedAt > 86_400_000) jobs.delete(job.id);
     }
+    // Finished jobs are forgotten after a day (results are the renter's to keep).
+    // Their payout rows stay: the ledger outlives the job retention window.
+    store.jobs.purgeFinishedBefore(now - 86_400_000);
     for (const [id, l] of live) {
       if (now - l.lastSeen > HEARTBEAT_STALE_MS) {
         l.ws.terminate();
@@ -399,10 +731,7 @@ export function createVolcoreServer(config) {
   }, 5_000);
   sweeper.unref();
 
-  server.on('close', () => {
-    clearInterval(sweeper);
-    store.saveNow();
-  });
+  server.on('close', () => clearInterval(sweeper));
 
-  return { app, server, jobs, live, store };
+  return { app, server, live, store };
 }

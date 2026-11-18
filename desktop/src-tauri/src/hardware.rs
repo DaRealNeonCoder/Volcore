@@ -51,8 +51,11 @@ pub fn collect() -> HardwareInfo {
         .unwrap_or_else(|| "Unknown CPU".into());
     let cpu_cores = sys.cpus().len();
     let ram_total_gb = sys.total_memory() as f64 / 1024f64.powi(3);
+    // Removable drives (USB sticks, SD cards) come and go; counting them would
+    // flag a hardware change every time one is plugged in.
     let storage_total_gb = Disks::new_with_refreshed_list()
         .iter()
+        .filter(|d| !d.is_removable())
         .map(|d| d.total_space() as f64 / 1024f64.powi(3))
         .sum();
     let (gpu_name, gpu_memory_gb) = match detect_nvidia_gpu() {
@@ -68,16 +71,48 @@ pub fn collect() -> HardwareInfo {
     HardwareInfo { cpu_name, cpu_cores, ram_total_gb, gpu_name, gpu_memory_gb, storage_total_gb, os }
 }
 
+/// Identifies the physical machine. The OS version is deliberately left out:
+/// it changes with every Windows feature update, which is not a hardware change.
 pub fn fingerprint(info: &HardwareInfo) -> String {
     let canonical = format!(
-        "{}|{}|{}|{}|{}|{}|{}",
+        "{}|{}|{}|{}|{}|{}",
         info.cpu_name,
         info.cpu_cores,
         info.ram_total_gb as u64,
         info.gpu_name,
         info.gpu_memory_gb.unwrap_or(0.0) as u64,
         info.storage_total_gb as u64,
-        info.os
     );
     Sha256::digest(canonical.as_bytes())[..16].iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> HardwareInfo {
+        HardwareInfo {
+            cpu_name: "Test CPU".into(),
+            cpu_cores: 8,
+            ram_total_gb: 32.0,
+            gpu_name: "Test GPU".into(),
+            gpu_memory_gb: Some(8.0),
+            storage_total_gb: 500.0,
+            os: "Windows 11 24H2".into(),
+        }
+    }
+
+    #[test]
+    fn os_update_does_not_change_fingerprint() {
+        let mut updated = sample();
+        updated.os = "Windows 11 25H2".into();
+        assert_eq!(fingerprint(&sample()), fingerprint(&updated));
+    }
+
+    #[test]
+    fn gpu_swap_changes_fingerprint() {
+        let mut swapped = sample();
+        swapped.gpu_name = "Other GPU".into();
+        assert_ne!(fingerprint(&sample()), fingerprint(&swapped));
+    }
 }

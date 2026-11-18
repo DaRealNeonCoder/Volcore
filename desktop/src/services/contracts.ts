@@ -31,10 +31,18 @@ export interface MetricsService {
   subscribe(listener: (metrics: MetricsSnapshot) => void): () => void;
 }
 
+/** Whether money can reach this machine, and what the owner must do first. */
+export interface PayoutInfo {
+  supported: boolean;
+  message: string;
+  /** Stripe's hosted onboarding link while the owner still has to finish setting up the account. */
+  actionUrl?: string | null;
+}
+
 export interface EarningsService {
   summary(): Promise<EarningsSnapshot>;
   transactions(): Promise<Array<{ id: string; description: string; amount: number; status: "estimated" | "finalized" }>>;
-  payoutInfo(): Promise<{ supported: boolean; message: string }>;
+  payoutInfo(): Promise<PayoutInfo>;
 }
 
 export interface UpdateService {

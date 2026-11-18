@@ -10,6 +10,7 @@ import {
   HardDrive,
   Laptop,
   LayoutDashboard,
+  Link2,
   MemoryStick,
   MonitorCog,
   Pause,
@@ -40,20 +41,31 @@ import {
 import { appConfig, unavailableBackendMessage } from "./services/config";
 import { loadPreferences, savePreferences } from "./services/preferences";
 import { detectHardware, reverifyHardware, getHardwareFingerprint } from "./services/hardware";
-import "./services/realProvider";
+import { evaluateHardware, sharingBlockReason, type HardwareCheck } from "./services/hardwareCheck";
+import { realProvider } from "./services/realProvider";
 import { installSandbox, resetSandbox, sandboxProblem, sandboxStatus, type SandboxReport } from "./services/sandbox";
-import { initializeProvider, disconnectProvider, updateResources as pushResourcesToServer } from "./services/providerClient";
-import type { ActivityCategory, ActivityEvent, HardwareFingerprint, HardwareSnapshot, Job, JobStatus, MetricsSnapshot, Page, PersistedPreferences, ResourceConfig, SharingState } from "./types";
+import { onSaladStatus, saladActivityFor, saladBadge, saladStatus, setSaladBackup, type SaladStatus } from "./services/salad";
+import { initializeProvider, disconnectProvider, redeemInvite, requestLinkCode, updateResources as pushResourcesToServer } from "./services/providerClient";
+import type { ActivityCategory, ActivityEvent, EarningsSnapshot, HardwareSnapshot, Job, JobStatus, MetricsSnapshot, Page, PersistedPreferences, ResourceConfig, SharingState } from "./types";
+import type { PayoutInfo } from "./services/contracts";
 
 type Hardware = typeof demoHardware;
-type HardwareCheck = { matching: boolean; current: HardwareFingerprint | null; stored: string | null };
+
+// Real mode never shows demo numbers: until the first reading arrives it shows zeros.
+const realMode = appConfig.mode === "real";
+const unknownHardware: Hardware = { cpuName: "Reading hardware…", cpuCores: 0, ramTotalGb: 0, gpuName: "Reading hardware…", gpuMemoryGb: null, storageTotalGb: 0, os: "" };
+const emptyMetrics: MetricsSnapshot = { cpuTotal: 0, cpuVolcore: 0, ramTotal: 0, ramVolcore: 0, gpuTotal: null, gpuVolcore: null, gpuMemory: null, disk: 0, network: 0, gpuTemp: null, cpuTemp: null };
+const emptyEarnings: EarningsSnapshot = { today: 0, week: 0, month: 0, lifetime: 0, pending: 0, chart: new Array<number>(14).fill(0) };
+
+type EarningTransaction = { id: string; description: string; amount: number; status: "estimated" | "finalized" };
 
 const initialPreferences: PersistedPreferences = {
   setupComplete: false,
-  accountName: "Demo Host",
+  accountName: realMode ? "This machine" : "Demo Host",
   sharingState: "ready",
   resources: defaultResources,
   hardwareFingerprint: null,
+  saladBackup: true,
 };
 
 const navItems: Array<{ id: Page; label: string; icon: typeof LayoutDashboard }> = [
@@ -82,15 +94,19 @@ function toProviderResources(resources: ResourceConfig) {
 function App() {
   const [preferences, setPreferences] = useState<PersistedPreferences | null>(null);
   const [page, setPage] = useState<Page>("overview");
-  const [metrics, setMetrics] = useState<MetricsSnapshot>(() => demoMetrics());
-  const [jobs, setJobs] = useState<Job[]>(demoJobs);
-  const [activity, setActivity] = useState<ActivityEvent[]>(demoActivity);
+  const [metrics, setMetrics] = useState<MetricsSnapshot>(() => (realMode ? emptyMetrics : demoMetrics()));
+  const [jobs, setJobs] = useState<Job[]>(realMode ? [] : demoJobs);
+  const [activity, setActivity] = useState<ActivityEvent[]>(realMode ? [] : demoActivity);
+  const [earnings, setEarnings] = useState<EarningsSnapshot>(realMode ? emptyEarnings : demoEarnings);
+  const [transactions, setTransactions] = useState<EarningTransaction[]>([]);
+  const [payout, setPayout] = useState<PayoutInfo | null>(null);
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
   const [tick, setTick] = useState(0);
   const [hardwareCheck, setHardwareCheck] = useState<HardwareCheck | null>(null);
   const [verifyingHardware, setVerifyingHardware] = useState(false);
   const [realHardware, setRealHardware] = useState<HardwareSnapshot | null>(null);
   const [serverConnected, setServerConnected] = useState(false);
+  const [salad, setSalad] = useState<SaladStatus | null>(null);
 
   const logActivity = (event: Omit<ActivityEvent, "id" | "time">) => {
     setActivity((current) => [{ ...event, id: `activity-${Date.now()}`, time: "Just now" }, ...current]);
@@ -101,40 +117,74 @@ function App() {
   }, []);
 
   useEffect(() => {
-    void loadPreferences(initialPreferences).then(setPreferences);
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    let previous: SaladStatus | null = null;
+    const handleSalad = (status: SaladStatus) => {
+      const entry = saladActivityFor(previous, status);
+      previous = status;
+      setSalad(status);
+      if (entry) logActivity({ category: "sharing", ...entry });
+    };
+    // Browser preview has no native side; the card then just shows "Checking".
+    void saladStatus().then(handleSalad).catch(() => undefined);
+    void onSaladStatus(handleSalad)
+      .then((stop) => {
+        if (disposed) stop();
+        else unlisten = stop;
+      })
+      .catch(() => undefined);
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
   }, []);
 
   useEffect(() => {
-    if (!preferences) return;
-    void checkHardwareMatch();
-  }, [preferences]);
+    void loadPreferences(initialPreferences).then(setPreferences);
+  }, []);
 
-  const checkHardwareMatch = async () => {
-    if (!preferences) return;
+  // Check once a profile exists (and again when onboarding finishes), not on every preference change.
+  const profileReady = preferences?.setupComplete ?? false;
+  useEffect(() => {
+    if (!profileReady) return;
+    void runHardwareCheck(preferences?.hardwareFingerprint ?? null);
+  }, [profileReady]);
+
+  const runHardwareCheck = async (stored: string | null) => {
+    let current: string | null = null;
     try {
-      const current = await getHardwareFingerprint();
-      const stored = preferences.hardwareFingerprint;
-      setHardwareCheck({ matching: stored === current.fingerprint, current, stored });
-      // First run: remember this machine's fingerprint.
-      if (!stored) {
-        setPreferences((prev) => (prev ? { ...prev, hardwareFingerprint: current.fingerprint } : prev));
-      }
+      current = (await getHardwareFingerprint()).fingerprint;
     } catch (error) {
       console.error("Hardware check failed:", error);
-      setHardwareCheck({ matching: true, current: null, stored: preferences.hardwareFingerprint });
+    }
+    const check = evaluateHardware(stored, current);
+    setHardwareCheck(check);
+    // Legacy profile with no saved fingerprint: take this reading as the baseline.
+    if (check.status === "verified" && stored === null && current !== null) {
+      setPreferences((prev) => (prev && !prev.hardwareFingerprint ? { ...prev, hardwareFingerprint: current } : prev));
     }
   };
 
   const handleReverifyHardware = async () => {
     setVerifyingHardware(true);
     try {
-      await reverifyHardware();
-      await checkHardwareMatch();
+      const { fingerprint } = await reverifyHardware();
+      const previous = preferences?.hardwareFingerprint ?? null;
+      const changed = previous !== null && previous !== fingerprint;
+      // Re-verifying is the owner accepting the current hardware. The server
+      // also checks the hardware it is sent, so this only lifts the local block.
+      setPreferences((prev) => (prev ? { ...prev, hardwareFingerprint: fingerprint } : prev));
+      setHardwareCheck({ status: "verified", stored: fingerprint, current: fingerprint });
       setRealHardware(await detectHardware());
-      logActivity({ category: "system", title: "Hardware re-verified", detail: "Hardware fingerprint has been updated.", tone: "positive" });
+      logActivity(
+        changed
+          ? { category: "system", title: "Hardware change accepted", detail: "The new hardware profile is saved. Review your sharing limits before you start.", tone: "warning" }
+          : { category: "system", title: "Hardware re-verified", detail: "Hardware matches the saved profile.", tone: "positive" },
+      );
     } catch (error) {
       console.error("Re-verification failed:", error);
-      logActivity({ category: "system", title: "Hardware re-verification failed", detail: "Could not re-verify hardware configuration.", tone: "warning" });
+      logActivity({ category: "system", title: "Hardware re-verification failed", detail: "Could not read this machine's hardware. The saved profile is unchanged.", tone: "warning" });
     } finally {
       setVerifyingHardware(false);
     }
@@ -144,8 +194,15 @@ function App() {
     if (preferences) void savePreferences(preferences);
   }, [preferences]);
 
+  // Demo mode animates made-up numbers. Real mode reads this machine every few seconds.
   useEffect(() => {
     if (!preferences?.setupComplete) return undefined;
+    if (realMode) {
+      const sample = () => { void realProvider.metrics.snapshot().then(setMetrics).catch(() => undefined); };
+      sample();
+      const timer = window.setInterval(sample, 3000);
+      return () => window.clearInterval(timer);
+    }
     const timer = window.setInterval(() => {
       setTick((value) => value + 1);
       setMetrics(demoMetrics(tick + 1));
@@ -154,7 +211,7 @@ function App() {
   }, [preferences?.setupComplete, tick]);
 
   useEffect(() => {
-    if (preferences?.sharingState !== "working") return undefined;
+    if (realMode || preferences?.sharingState !== "working") return undefined;
     const timer = window.setInterval(() => {
       setJobs((current) => current.map((job) => {
         if (job.status !== "running" || job.progress === null) return job;
@@ -165,20 +222,62 @@ function App() {
     return () => window.clearInterval(timer);
   }, [preferences?.sharingState]);
 
+  // Real mode: the local job list, plus the server's earnings and payout status while the app runs.
+  // The server answers only while connected, so a failed read keeps the last values.
+  useEffect(() => {
+    if (!realMode || !preferences?.setupComplete) return undefined;
+    let active = true;
+    const refreshJobs = () => {
+      realProvider.jobs.history().then((list) => { if (active) setJobs(list); }).catch(() => undefined);
+    };
+    const refreshEarnings = () => {
+      realProvider.earnings.summary().then((summary) => { if (active) setEarnings(summary); }).catch(() => undefined);
+      realProvider.earnings.transactions().then((list) => { if (active) setTransactions(list); }).catch(() => undefined);
+      realProvider.earnings.payoutInfo().then((info) => { if (active) setPayout(info); }).catch(() => undefined);
+    };
+    refreshJobs();
+    refreshEarnings();
+    const jobsTimer = window.setInterval(refreshJobs, 3000);
+    const earningsTimer = window.setInterval(refreshEarnings, 30000);
+    return () => {
+      active = false;
+      window.clearInterval(jobsTimer);
+      window.clearInterval(earningsTimer);
+    };
+  }, [preferences?.setupComplete]);
+
   if (!preferences) {
     return <div className="loading-shell"><RefreshCw size={18} /> Loading…</div>;
   }
 
-  const setSharingState = async (next: SharingState, message: string) => {
-    if (next === "working" && hardwareCheck && !hardwareCheck.matching) {
-      logActivity({ category: "system", title: "Hardware mismatch detected", detail: "Hardware has changed since last verification. Re-verify hardware in Settings before sharing.", tone: "warning" });
+  /** Salad only runs while Volcore is connected and the owner wants the backup. */
+  const applySaladBackup = (connected: boolean) => {
+    void setSaladBackup(connected && preferences.saladBackup).catch((error) => console.error("Salad backup:", error));
+  };
+
+  const toggleSaladBackup = (enabled: boolean) => {
+    setPreferences((current) => (current ? { ...current, saladBackup: enabled } : current));
+    void setSaladBackup(enabled && serverConnected).catch((error) => console.error("Salad backup:", error));
+    logActivity({
+      category: "settings",
+      title: enabled ? "Salad backup turned on" : "Salad backup turned off",
+      detail: enabled ? "Salad runs while no Volcore job needs the GPU." : "Salad is no longer started by Volcore.",
+      tone: "neutral",
+    });
+  };
+
+  const setSharingState = async (next: SharingState, message: string, resources: ResourceConfig = preferences.resources) => {
+    const blockReason = next === "working" ? sharingBlockReason(hardwareCheck) : null;
+    if (blockReason) {
+      logActivity({ category: "system", title: "Sharing not started", detail: blockReason, tone: "warning" });
       return;
     }
 
     if (next === "working" && realHardware) {
       try {
-        await initializeProvider(realHardware, toProviderResources(preferences.resources));
+        await initializeProvider(realHardware, toProviderResources(resources));
         setServerConnected(true);
+        applySaladBackup(true);
         logActivity({ category: "sharing", title: "Connected to Volcore network", detail: "Your hardware is now visible in the marketplace.", tone: "positive" });
       } catch (error) {
         // Never share without a healthy sandbox and a verified connection.
@@ -189,6 +288,7 @@ function App() {
     } else if (next !== "working") {
       disconnectProvider();
       setServerConnected(false);
+      applySaladBackup(false);
       logActivity({ category: "sharing", title: "Disconnected from Volcore network", detail: "Your hardware is no longer visible in the marketplace.", tone: "neutral" });
     }
 
@@ -201,6 +301,19 @@ function App() {
     });
   };
 
+  /**
+   * Settings saves go through the same gate as the Overview button. Only the
+   * fields Settings edits are copied back: its draft can be stale (for example
+   * the fingerprint may have been re-verified while Settings was open).
+   */
+  const saveSettings = async (next: PersistedPreferences) => {
+    setPreferences((current) => (current ? { ...current, resources: next.resources } : current));
+    if (next.sharingState !== preferences.sharingState) {
+      const message = next.sharingState === "working" ? "Sharing started" : next.sharingState === "paused" ? "Sharing paused" : "Sharing stopped";
+      await setSharingState(next.sharingState, message, next.resources);
+    }
+  };
+
   const saveResources = (resources: ResourceConfig) => {
     setPreferences((current) => (current ? { ...current, resources } : current));
     if (serverConnected) pushResourcesToServer(toProviderResources(resources));
@@ -211,7 +324,7 @@ function App() {
     return <Onboarding preferences={preferences} onComplete={setPreferences} />;
   }
 
-  const hardware = realHardware ?? demoHardware;
+  const hardware = realHardware ?? (realMode ? unknownHardware : demoHardware);
   const runningCount = jobs.filter((job) => job.status === "running").length;
 
   return (
@@ -219,12 +332,12 @@ function App() {
       <Sidebar page={page} setPage={setPage} state={preferences.sharingState} accountName={preferences.accountName} serverConnected={serverConnected} runningCount={runningCount} />
       <main className="main-panel">
         <div className="page-content">
-          {page === "overview" && <Overview metrics={metrics} jobs={jobs} state={preferences.sharingState} onStateChange={setSharingState} onNavigate={setPage} onSelectJob={setSelectedJob} hardware={hardware} />}
+          {page === "overview" && <Overview metrics={metrics} jobs={jobs} state={preferences.sharingState} onStateChange={setSharingState} onNavigate={setPage} onSelectJob={setSelectedJob} hardware={hardware} earnings={earnings} />}
           {page === "resources" && <Resources resources={preferences.resources} hardware={hardware} metrics={metrics} onSave={saveResources} />}
           {page === "jobs" && <Jobs jobs={jobs} onSelectJob={setSelectedJob} />}
-          {page === "earnings" && <Earnings resources={preferences.resources} />}
+          {page === "earnings" && <Earnings resources={preferences.resources} earnings={earnings} transactions={transactions} payout={payout} />}
           {page === "activity" && <ActivityPage events={activity} />}
-          {page === "settings" && <Settings preferences={preferences} onSave={setPreferences} hardwareCheck={hardwareCheck} onReverifyHardware={handleReverifyHardware} verifyingHardware={verifyingHardware} hardware={hardware} serverConnected={serverConnected} />}
+          {page === "settings" && <Settings preferences={preferences} onSave={saveSettings} hardwareCheck={hardwareCheck} onReverifyHardware={handleReverifyHardware} verifyingHardware={verifyingHardware} hardware={hardware} serverConnected={serverConnected} salad={salad} onSaladToggle={toggleSaladBackup} />}
         </div>
       </main>
       {selectedJob && <JobModal job={selectedJob} onClose={() => setSelectedJob(null)} />}
@@ -285,6 +398,7 @@ function Onboarding({ preferences, onComplete }: { preferences: PersistedPrefere
   const [scanProgress, setScanProgress] = useState(0);
   const [resources, setResources] = useState(preferences.resources);
   const [capturingFingerprint, setCapturingFingerprint] = useState(false);
+  const [enrollError, setEnrollError] = useState<string | null>(null);
   const [detectedHardware, setDetectedHardware] = useState<HardwareSnapshot | null>(null);
   const [detectingHardware, setDetectingHardware] = useState(false);
   const steps = ["Welcome", "Hardware", "Limits", "Account", "Ready"];
@@ -309,18 +423,19 @@ function Onboarding({ preferences, onComplete }: { preferences: PersistedPrefere
 
   const handleComplete = async () => {
     setCapturingFingerprint(true);
-    let fingerprint: string | null = null;
+    setEnrollError(null);
     try {
-      fingerprint = (await getHardwareFingerprint()).fingerprint;
+      const { fingerprint } = await getHardwareFingerprint();
+      onComplete({ ...preferences, setupComplete: true, resources, sharingState: "ready", hardwareFingerprint: fingerprint });
     } catch (error) {
       console.error("Failed to capture hardware fingerprint:", error);
+      setEnrollError("Could not read this machine's hardware, so the profile was not saved. Check that the GPU driver is installed, then try again.");
     } finally {
       setCapturingFingerprint(false);
     }
-    onComplete({ ...preferences, setupComplete: true, resources, sharingState: "ready", hardwareFingerprint: fingerprint });
   };
 
-  const hardware = detectedHardware ?? demoHardware;
+  const hardware = detectedHardware ?? (realMode ? unknownHardware : demoHardware);
   const scanValue = (threshold: number, text: string) => (scanProgress >= threshold ? text : detectingHardware ? "Detecting…" : "Scanning…");
 
   return (
@@ -378,17 +493,17 @@ function Onboarding({ preferences, onComplete }: { preferences: PersistedPrefere
           <div className="wizard-content">
             <div className="wizard-icon"><ShieldCheck size={26} /></div>
             <h1>Connect when you're ready.</h1>
-            <p className="wizard-copy">Account sign-in isn't available yet. Continue as a demo host to try the dashboard.</p>
+            <p className="wizard-copy">{realMode ? "This machine joins Volcore the first time you start sharing. Nothing is shared before then." : "Account sign-in isn't available yet. Continue as a demo host to try the dashboard."}</p>
             <div className="account-option selected">
               <div className="option-icon"><Sparkles size={17} /></div>
-              <div><strong>Demo host</strong><span>No account or backend needed.</span></div>
+              <div>{realMode ? <><strong>This machine</strong><span>Joins Volcore when you start sharing.</span></> : <><strong>Demo host</strong><span>No account or backend needed.</span></>}</div>
               <Check size={18} />
             </div>
-            <div className="account-option disabled">
+            <div className="account-option">
               <div className="option-icon"><Wifi size={17} /></div>
-              <div><strong>Volcore account</strong><span>Coming soon.</span></div>
+              <div><strong>Website account</strong><span>{realMode ? "Optional. Link this machine from Settings to see it on the website." : "Not used in demo mode."}</span></div>
             </div>
-            <button className="primary-button full" onClick={next}>Continue as demo host</button>
+            <button className="primary-button full" onClick={next}>{realMode ? "Continue" : "Continue as demo host"}</button>
           </div>
         )}
 
@@ -402,6 +517,7 @@ function Onboarding({ preferences, onComplete }: { preferences: PersistedPrefere
               <SummaryRow label="RAM for Volcore" value={`${resources.ramLimitGb} GB`} />
               <SummaryRow label="GPU sharing" value={resources.gpuEnabled ? "On" : "Off"} />
             </div>
+            {enrollError && <p className="warning-note"><AlertTriangle size={15} /> {enrollError}</p>}
             <button className="primary-button full" onClick={handleComplete} disabled={capturingFingerprint}>
               {capturingFingerprint ? <><RefreshCw size={16} className="spin" /> Saving hardware profile…</> : "Open dashboard"}
             </button>
@@ -427,7 +543,7 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
 
 /* ---------- Overview ---------- */
 
-function Overview({ metrics, jobs, state, onStateChange, onNavigate, onSelectJob, hardware }: { metrics: MetricsSnapshot; jobs: Job[]; state: SharingState; onStateChange: (state: SharingState, message: string) => void; onNavigate: (page: Page) => void; onSelectJob: (job: Job) => void; hardware: Hardware }) {
+function Overview({ metrics, jobs, state, onStateChange, onNavigate, onSelectJob, hardware, earnings }: { metrics: MetricsSnapshot; jobs: Job[]; state: SharingState; onStateChange: (state: SharingState, message: string) => void; onNavigate: (page: Page) => void; onSelectJob: (job: Job) => void; hardware: Hardware; earnings: EarningsSnapshot }) {
   const runningJobs = jobs.filter((job) => job.status === "running");
   const headline = state === "paused" ? "Sharing is paused" : state === "working" ? "Sharing is on" : "Ready to share";
   const blurb = state === "paused"
@@ -454,10 +570,10 @@ function Overview({ metrics, jobs, state, onStateChange, onNavigate, onSelectJob
 
         <section className="earnings-highlight">
           <span className="card-label">Estimated today</span>
-          <strong className="card-value">{formatCurrency(demoEarnings.today)}</strong>
-          <MiniChart values={demoEarnings.chart} />
+          <strong className="card-value">{formatCurrency(earnings.today)}</strong>
+          <MiniChart values={earnings.chart} />
           <div className="earnings-foot">
-            <span>This week <strong>{formatCurrency(demoEarnings.week)}</strong></span>
+            <span>This week <strong>{formatCurrency(earnings.week)}</strong></span>
             <button className="text-button" onClick={() => onNavigate("earnings")}>Details</button>
           </div>
         </section>
@@ -630,29 +746,29 @@ function StatusLabel({ status }: { status: JobStatus }) {
 
 /* ---------- Earnings ---------- */
 
-function Earnings({ resources }: { resources: ResourceConfig }) {
-  const net = estimateNet(demoEarnings.today, 310, 8, resources.electricityRate);
+function Earnings({ resources, earnings, transactions, payout }: { resources: ResourceConfig; earnings: EarningsSnapshot; transactions: EarningTransaction[]; payout: PayoutInfo | null }) {
+  const net = estimateNet(earnings.today, 310, 8, resources.electricityRate);
   return (
     <div className="earnings-page">
-      <PageHeader title="Earnings" text="All figures are estimates from demo rates, not finalized income." />
+      <PageHeader title="Earnings" text={realMode ? "Earnings are recorded per completed job. They count as paid only once a payout is sent." : "All figures are estimates from demo rates, not finalized income."} />
       <div className="earnings-cards">
-        <EarningCard label="Today" value={demoEarnings.today} />
-        <EarningCard label="This week" value={demoEarnings.week} />
-        <EarningCard label="This month" value={demoEarnings.month} />
-        <EarningCard label="Lifetime" value={demoEarnings.lifetime} />
+        <EarningCard label="Today" value={earnings.today} />
+        <EarningCard label="This week" value={earnings.week} />
+        <EarningCard label="This month" value={earnings.month} />
+        <EarningCard label="Lifetime" value={earnings.lifetime} />
       </div>
       <div className="earnings-columns">
         <section className="panel chart-panel">
           <div className="section-heading compact"><h2>Last 14 days</h2></div>
-          <MiniChart values={demoEarnings.chart} />
-          <div className="chart-axis"><span>Oct 11</span><span>Oct 18</span><span>Today</span></div>
+          <MiniChart values={earnings.chart} />
+          <div className="chart-axis">{realMode ? <><span>14 days ago</span><span>7 days ago</span><span>Today</span></> : <><span>Oct 11</span><span>Oct 18</span><span>Today</span></>}</div>
         </section>
         <section className="panel net-panel">
           <div className="section-heading compact"><h2>Net after power</h2></div>
           <div className="net-value">{formatCurrency(net)}<small>today</small></div>
           <div className="net-breakdown">
-            <SummaryRow label="Earnings" value={formatCurrency(demoEarnings.today)} />
-            <SummaryRow label="Electricity" value={`− ${formatCurrency(demoEarnings.today - net)}`} />
+            <SummaryRow label="Earnings" value={formatCurrency(earnings.today)} />
+            <SummaryRow label="Electricity" value={`− ${formatCurrency(earnings.today - net)}`} />
             <SummaryRow label="Rate" value={`${formatCurrency(resources.electricityRate)} / kWh`} />
           </div>
           <p className="muted-note"><CircleHelp size={14} /> Assumes 310 W for 8 hours.</p>
@@ -660,23 +776,128 @@ function Earnings({ resources }: { resources: ResourceConfig }) {
       </div>
       <section className="panel transactions-panel">
         <div className="section-heading compact"><h2>Recent transactions</h2></div>
-        <div className="transaction-row">
-          <span><strong>Protein folding sample</strong><small>Yesterday</small></span>
-          <b>+ {formatCurrency(4.12)}</b>
-          <StatusLabel status="completed" />
-        </div>
-        <div className="transaction-row">
-          <span><strong>Llama 3.1 batch inference</strong><small>Today</small></span>
-          <b>+ {formatCurrency(1.84)}</b>
-          <span className="estimated-label">Pending</span>
-        </div>
+        {realMode ? (
+          transactions.length === 0
+            ? <p className="settings-note">No earnings yet. Completed jobs appear here.</p>
+            : transactions.map((t) => (
+              <div className="transaction-row" key={t.id}>
+                <span><strong>{t.description}</strong></span>
+                <b>+ {formatCurrency(t.amount)}</b>
+                {t.status === "finalized" ? <StatusLabel status="completed" /> : <span className="estimated-label">Pending</span>}
+              </div>
+            ))
+        ) : (
+          <>
+            <div className="transaction-row">
+              <span><strong>Protein folding sample</strong><small>Yesterday</small></span>
+              <b>+ {formatCurrency(4.12)}</b>
+              <StatusLabel status="completed" />
+            </div>
+            <div className="transaction-row">
+              <span><strong>Llama 3.1 batch inference</strong><small>Today</small></span>
+              <b>+ {formatCurrency(1.84)}</b>
+              <span className="estimated-label">Pending</span>
+            </div>
+          </>
+        )}
       </section>
+      {realMode && payout && (
+        <section className="panel transactions-panel">
+          <div className="section-heading compact"><h2>Payout account</h2></div>
+          <p className="settings-note">{payout.message}</p>
+          {payout.actionUrl && <PayoutLink url={payout.actionUrl} />}
+        </section>
+      )}
     </div>
   );
 }
 
 function EarningCard({ label, value }: { label: string; value: number }) {
   return <div className="earning-card"><span>{label}</span><strong>{formatCurrency(value)}</strong></div>;
+}
+
+/** Copies a Stripe onboarding link. The desktop app has no browser opener, so the owner pastes it into a browser. */
+function PayoutLink({ url }: { url: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="panel-actions">
+      <input className="text-input" readOnly value={url} onFocus={(event) => event.currentTarget.select()} />
+      <button className="outline-button" onClick={() => void navigator.clipboard.writeText(url).then(() => setCopied(true)).catch(() => undefined)}>
+        {copied ? "Copied" : "Copy link"}
+      </button>
+    </div>
+  );
+}
+
+/** Links this machine to a website account. The owner enters the code on the website; codes work once. */
+function LinkPanel({ serverConnected }: { serverConnected: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [issued, setIssued] = useState<{ code: string; expiresAt: number } | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const getCode = async () => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const reply = await requestLinkCode();
+      if (reply.ok) setIssued({ code: reply.code, expiresAt: reply.expiresAt });
+      else setMessage(reply.error);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not get a link code right now.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="panel settings-panel">
+      <PanelTitle icon={<Link2 size={16} />} title="Website account" />
+      <p className="settings-note">Get a code here, then enter it on the Volcore website under Provider, Machines. The code lasts 10 minutes and works once.</p>
+      <div className="panel-actions">
+        <button className="outline-button" onClick={() => void getCode()} disabled={busy || !serverConnected}>
+          {busy ? "Getting code…" : issued ? "Get a new code" : "Get link code"}
+        </button>
+      </div>
+      {issued && (
+        <p className="settings-note" aria-live="polite">
+          <span className="link-code">{issued.code}</span> expires at {new Date(issued.expiresAt).toLocaleTimeString()}
+        </p>
+      )}
+      {!serverConnected && <p className="settings-note">Start sharing first. Codes come from the Volcore network.</p>}
+      {message && <p className="settings-note">{message}</p>}
+    </section>
+  );
+}
+
+/** Partner invite codes make this machine a verified host. The code must be redeemed while connected. */
+function InvitePanel({ serverConnected }: { serverConnected: boolean }) {
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<string | null>(null);
+  const redeem = async () => {
+    setBusy(true);
+    setResult(null);
+    try {
+      const reply = await redeemInvite(code);
+      if (reply.ok) setCode("");
+      setResult(reply.ok ? "Invite accepted. This machine is now a verified host." : reply.error ?? "That invite code was not accepted.");
+    } catch (error) {
+      setResult(error instanceof Error ? error.message : "Could not redeem the invite right now.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="panel settings-panel">
+      <PanelTitle icon={<ShieldCheck size={16} />} title="Partner invite" />
+      <p className="settings-note">Vetted partners receive an invite code from Volcore. Redeeming it makes this machine a verified host. Start sharing first.</p>
+      <div className="panel-actions">
+        <input className="text-input" value={code} onChange={(event) => setCode(event.target.value)} placeholder="Invite code" autoComplete="off" spellCheck={false} />
+        <button className="outline-button" onClick={() => void redeem()} disabled={busy || code.trim() === "" || !serverConnected}>
+          {busy ? "Redeeming…" : "Redeem"}
+        </button>
+      </div>
+      {result && <p className="settings-note">{result}</p>}
+    </section>
+  );
 }
 
 /* ---------- Activity ---------- */
@@ -714,9 +935,10 @@ function ActivityPage({ events }: { events: ActivityEvent[] }) {
 
 /* ---------- Settings ---------- */
 
-function Settings({ preferences, onSave, hardwareCheck, onReverifyHardware, verifyingHardware, hardware, serverConnected }: { preferences: PersistedPreferences; onSave: (next: PersistedPreferences) => void; hardwareCheck: HardwareCheck | null; onReverifyHardware: () => void; verifyingHardware: boolean; hardware: Hardware; serverConnected: boolean }) {
+function Settings({ preferences, onSave, hardwareCheck, onReverifyHardware, verifyingHardware, hardware, serverConnected, salad, onSaladToggle }: { preferences: PersistedPreferences; onSave: (next: PersistedPreferences) => void; hardwareCheck: HardwareCheck | null; onReverifyHardware: () => void; verifyingHardware: boolean; hardware: Hardware; serverConnected: boolean; salad: SaladStatus | null; onSaladToggle: (enabled: boolean) => void }) {
   const [draft, setDraft] = useState(preferences);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(preferences);
+  const dirty = draft.sharingState !== preferences.sharingState || JSON.stringify(draft.resources) !== JSON.stringify(preferences.resources);
+  const hardwareLabel = !hardwareCheck ? "Checking…" : hardwareCheck.status === "verified" ? "Verified" : hardwareCheck.status === "changed" ? "Changed" : "Unavailable";
   const setResource = (patch: Partial<ResourceConfig>) => setDraft({ ...draft, resources: { ...draft.resources, ...patch } });
 
   return (
@@ -738,12 +960,14 @@ function Settings({ preferences, onSave, hardwareCheck, onReverifyHardware, veri
 
         <SandboxPanel />
 
+        <SaladPanel status={salad} enabled={preferences.saladBackup} onToggle={onSaladToggle} />
+
         <section className="panel settings-panel">
-          <PanelTitle icon={<ShieldCheck size={16} />} title="Hardware" detail={hardwareCheck ? (hardwareCheck.matching ? "Verified" : "Changed") : "Checking…"} />
+          <PanelTitle icon={<ShieldCheck size={16} />} title="Hardware" detail={hardwareLabel} />
           <div className="diagnostic-row"><span>CPU</span><strong>{hardware.cpuName}, {hardware.cpuCores} cores</strong></div>
           <div className="diagnostic-row"><span>RAM</span><strong>{hardware.ramTotalGb} GB</strong></div>
           <div className="diagnostic-row"><span>GPU</span><strong>{hardware.gpuName}, {hardware.gpuMemoryGb ?? "N/A"} GB</strong></div>
-          {hardwareCheck && !hardwareCheck.matching && <p className="warning-note"><AlertTriangle size={15} /> Hardware changed since the last check. Re-verify to keep sharing.</p>}
+          {hardwareCheck && hardwareCheck.status !== "verified" && <p className="warning-note"><AlertTriangle size={15} /> {sharingBlockReason(hardwareCheck)}</p>}
           <div className="panel-actions">
             <button className="outline-button" onClick={onReverifyHardware} disabled={verifyingHardware}>
               <RefreshCw size={14} className={verifyingHardware ? "spin" : ""} /> {verifyingHardware ? "Verifying…" : "Re-verify hardware"}
@@ -753,10 +977,25 @@ function Settings({ preferences, onSave, hardwareCheck, onReverifyHardware, veri
 
         <section className="panel settings-panel">
           <PanelTitle icon={<Wifi size={16} />} title="Connection" detail={serverConnected ? "Online" : "Offline"} />
-          <p className="settings-note">{serverConnected ? "Connected to the Volcore network." : unavailableBackendMessage}</p>
+          <p className="settings-note">{serverConnected ? "Connected to the Volcore network." : realMode ? "Not connected. Start sharing to connect this machine to Volcore." : unavailableBackendMessage}</p>
         </section>
+        {realMode && <LinkPanel serverConnected={serverConnected} />}
+        {realMode && <InvitePanel serverConnected={serverConnected} />}
       </div>
     </div>
+  );
+}
+
+/** Salad backup: the owner's Salad app earns while no Volcore job needs the GPU. Signing in to Salad is the only manual step. */
+function SaladPanel({ status, enabled, onToggle }: { status: SaladStatus | null; enabled: boolean; onToggle: (enabled: boolean) => void }) {
+  return (
+    <section className="panel settings-panel">
+      <PanelTitle icon={<Zap size={16} />} title="Salad backup" detail={saladBadge(status)} />
+      <Toggle label="Run Salad when no Volcore job is running" description="Volcore closes Salad before a job and starts it again afterwards." value={enabled} onChange={onToggle} />
+      {status?.phase === "error"
+        ? <p className="warning-note"><AlertTriangle size={15} /> {status.message}</p>
+        : <p className="settings-note">{status?.message ?? "Checking Salad…"}</p>}
+    </section>
   );
 }
 

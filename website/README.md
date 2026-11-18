@@ -4,13 +4,15 @@ Volcore is a Next.js compute marketplace interface with a Vercel-ready Stripe Ch
 
 ## What is live
 
-- Public marketplace browsing, search, filters, sorting, and machine detail pages.
-- Server-created Stripe Checkout Sessions for hourly machine reservations.
-- Stripe webhook handling for completed and failed Checkout Sessions.
-- A payment success page that reads the Checkout Session server-side.
-- Telemetry remains intentionally unimplemented until a real compute provider is connected.
+- Marketplace browsing, search, filters and sorting over the machines that are online on the coordination server (`VOLCORE_SERVER_URL`), with each machine's detail page.
+- Signed-in workspace (Google sign-in): run jobs on a chosen or automatically placed machine, see credits and billing, job history and usage, and download a job's output files.
+- Favorites saved to the account (stored on the coordination server, not in the browser).
+- Machines: link a machine from the Volcore Host app with its one-time code, then see its status, completed jobs and earnings. Unlink from the same page.
+- Card checkout is turned off. `POST /api/checkout` returns 410 and no Stripe session is created.
+- Stripe webhook handling for completed and failed Checkout Sessions, and a payment success page that reads the Checkout Session server-side.
+- Payout setup (Stripe Connect) happens in the desktop app, not on the website.
 
-The listings in `lib/listings.ts` are still deterministic demonstration inventory. Replace them with provider-backed inventory before accepting live payments. Stripe test mode is the safe way to validate the integration while the compute provider is being connected.
+Credits are added by an operator for now. There is no card top-up yet.
 
 ## Local setup
 
@@ -32,14 +34,7 @@ For local webhook testing, use Stripe CLI to forward events to:
 http://localhost:3000/api/stripe/webhook
 ```
 
-Live Stripe keys are blocked for the current demonstration listings unless `ALLOW_DEMO_LIVE_CHECKOUT=true` is explicitly set. Leave that flag `false` until `lib/listings.ts` contains real, provider-backed inventory and the fulfillment handoff is ready.
-
-The checkout route is:
-
-```text
-POST /api/checkout
-{ "machineId": "atlas-a100", "hours": 1 }
-```
+Card checkout is turned off. `POST /api/checkout` returns 410 and creates no Stripe session. Compute is paid with credits that an operator grants until card payment is enabled.
 
 ## Vercel deployment
 

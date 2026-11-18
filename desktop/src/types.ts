@@ -78,6 +78,8 @@ export interface PersistedPreferences {
   sharingState: SharingState;
   resources: ResourceConfig;
   hardwareFingerprint: string | null;
+  /** Run the owner's Salad app while Volcore is connected and no Volcore job needs the GPU. */
+  saladBackup: boolean;
 }
 
 export interface HardwareFingerprint {

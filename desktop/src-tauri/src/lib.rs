@@ -1,4 +1,6 @@
 mod hardware;
+mod metrics;
+mod salad;
 
 use serde::Serialize;
 use std::collections::HashMap;
@@ -8,9 +10,12 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
+use base64::{engine::general_purpose::STANDARD, Engine};
+use volcore_sandbox::outputs::{self, OutputBundle};
 use volcore_sandbox::{wsl, JobGate, JobManifest, NetworkMode, ProviderPolicy, SignedJob, TrustedKeys};
 
 use hardware::{HardwareFingerprint, HardwareInfo};
+use salad::{SaladManager, SaladStatus};
 
 /// Public key(s) of the Volcore job signer, baked in at build time.
 const JOB_PUBKEYS: Option<&str> = option_env!("VOLCORE_JOB_PUBKEY");
@@ -40,9 +45,10 @@ async fn detect_hardware() -> HardwareInfo {
     tauri::async_runtime::spawn_blocking(hardware::collect).await.unwrap_or_else(|_| hardware::collect())
 }
 
+/// Fresh read of the hardware, used when the owner explicitly re-verifies.
 #[tauri::command]
-async fn reverify_hardware() -> HardwareInfo {
-    detect_hardware().await
+async fn reverify_hardware() -> HardwareFingerprint {
+    get_hardware_fingerprint().await
 }
 
 #[tauri::command]
@@ -231,6 +237,8 @@ struct JobManager {
     policy: Mutex<Option<ProviderPolicy>>,
     jobs: Arc<Mutex<HashMap<String, JobRecord>>>,
     cancels: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
+    /// Output files of finished jobs, held until the server has been sent them.
+    outputs: Arc<Mutex<HashMap<String, OutputBundle>>>,
     /// One job at a time keeps resource accounting simple and predictable.
     running: Arc<AtomicBool>,
 }
@@ -248,6 +256,7 @@ impl JobManager {
             policy: Mutex::new(None),
             jobs: Arc::new(Mutex::new(HashMap::new())),
             cancels: Arc::new(Mutex::new(HashMap::new())),
+            outputs: Arc::new(Mutex::new(HashMap::new())),
             running: Arc::new(AtomicBool::new(false)),
         }
     }
@@ -283,7 +292,12 @@ fn set_provider_policy(jobs: State<'_, JobManager>, policy: ProviderPolicy) {
 /// Verify a signed offer from the server and, if everything checks out, run
 /// it in the sandbox. Returns once the job has started.
 #[tauri::command]
-async fn submit_job_offer(app: AppHandle, jobs: State<'_, JobManager>, offer: SignedJob) -> Result<JobRecord, String> {
+async fn submit_job_offer(
+    app: AppHandle,
+    jobs: State<'_, JobManager>,
+    salad_state: State<'_, Arc<SaladManager>>,
+    offer: SignedJob,
+) -> Result<JobRecord, String> {
     let gate = jobs.gate.as_ref().ok_or_else(|| jobs.gate_error.clone().unwrap_or_default())?;
     let creds = load_credentials().ok_or("This machine is not enrolled with Volcore")?;
     let policy = jobs
@@ -311,6 +325,18 @@ async fn submit_job_offer(app: AppHandle, jobs: State<'_, JobManager>, offer: Si
         return Err(e);
     }
 
+    // Salad must be closed, and the GPU idle, before this job may start.
+    let salad_for_job = salad_state.inner().clone();
+    let needs_gpu = manifest.limits.gpu;
+    let cleared = tauri::async_runtime::spawn_blocking(move || salad_for_job.preempt_for_job(needs_gpu))
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|result| result);
+    if let Err(e) = cleared {
+        running.store(false, Ordering::SeqCst);
+        return Err(e);
+    }
+
     let record = record_for(&manifest);
     let cancel = Arc::new(AtomicBool::new(false));
     jobs.jobs.lock().unwrap_or_else(|p| p.into_inner()).insert(record.id.clone(), record.clone());
@@ -318,8 +344,18 @@ async fn submit_job_offer(app: AppHandle, jobs: State<'_, JobManager>, offer: Si
 
     let jobs_map = jobs.jobs.clone();
     let cancels = jobs.cancels.clone();
+    let outputs_map = jobs.outputs.clone();
+    let salad_done = salad_state.inner().clone();
     thread::spawn(move || {
         let outcome = wsl::run_job(&manifest, &cancel);
+        // Collect the job's output files before the next job can start, so
+        // they can't be mixed up with another job's.
+        let bundle = match wsl::collect_outputs(&manifest.job_id) {
+            Ok(Some(tar)) => outputs::parse_tar(&tar).unwrap_or_else(|e| OutputBundle::refused(e.0)),
+            Ok(None) => OutputBundle::default(),
+            Err(e) => OutputBundle::refused(e.0),
+        };
+        outputs_map.lock().unwrap_or_else(|p| p.into_inner()).insert(manifest.job_id.clone(), bundle);
         let updated = {
             let mut map = jobs_map.lock().unwrap_or_else(|p| p.into_inner());
             let rec = map.get_mut(&manifest.job_id).expect("job record exists");
@@ -347,6 +383,8 @@ async fn submit_job_offer(app: AppHandle, jobs: State<'_, JobManager>, offer: Si
             rec.clone()
         };
         cancels.lock().unwrap_or_else(|p| p.into_inner()).remove(&manifest.job_id);
+        // Salad goes back on before `running` clears, so no new offer can take the GPU first.
+        salad_done.job_finished();
         running.store(false, Ordering::SeqCst);
         let _ = app.emit("job-finished", updated);
         wsl::gc();
@@ -363,6 +401,35 @@ fn cancel_job(jobs: State<'_, JobManager>, job_id: String) -> Result<(), String>
     Ok(())
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JobOutputFile {
+    name: String,
+    content_base64: String,
+}
+
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct JobOutputsPayload {
+    files: Vec<JobOutputFile>,
+    notes: Vec<String>,
+}
+
+/// Hands a finished job's output files to the frontend, which sends them to
+/// the server. Each job's files are handed over once.
+#[tauri::command]
+fn take_job_outputs(jobs: State<'_, JobManager>, job_id: String) -> JobOutputsPayload {
+    let bundle = jobs.outputs.lock().unwrap_or_else(|p| p.into_inner()).remove(&job_id).unwrap_or_default();
+    JobOutputsPayload {
+        files: bundle
+            .files
+            .into_iter()
+            .map(|f| JobOutputFile { name: f.name, content_base64: STANDARD.encode(f.bytes) })
+            .collect(),
+        notes: bundle.notes,
+    }
+}
+
 #[tauri::command]
 fn get_job_status(jobs: State<'_, JobManager>, job_id: String) -> Result<JobRecord, String> {
     jobs.jobs.lock().unwrap_or_else(|p| p.into_inner()).get(&job_id).cloned().ok_or_else(|| "job not found".into())
@@ -375,11 +442,69 @@ fn list_jobs(jobs: State<'_, JobManager>) -> Vec<JobRecord> {
     list
 }
 
+// --- salad backup --------------------------------------------------------------
+
+#[tauri::command]
+fn salad_status(salad_state: State<'_, Arc<SaladManager>>) -> SaladStatus {
+    salad_state.status()
+}
+
+/// Called when Volcore sharing connects (true) or stops (false).
+#[tauri::command]
+async fn salad_set_backup(salad_state: State<'_, Arc<SaladManager>>, enabled: bool) -> Result<(), String> {
+    let manager = salad_state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || manager.set_backup(enabled))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+// --- host metrics -----------------------------------------------------------------
+
+/// Live CPU, memory, GPU, disk and network figures for the provider dashboard.
+/// Volcore's own share is the allocation of the running jobs (see metrics.rs).
+#[tauri::command]
+async fn host_metrics(
+    sampler: State<'_, Arc<metrics::Sampler>>,
+    jobs: State<'_, JobManager>,
+) -> Result<metrics::HostMetrics, String> {
+    let running: Vec<metrics::Allocation> = jobs
+        .jobs
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .values()
+        .filter(|job| matches!(job.status, JobStatus::Running))
+        .map(|job| metrics::Allocation { cpus_milli: job.cpus_milli, memory_mb: job.memory_mb, gpu: job.gpu_enabled })
+        .collect();
+    let sampler = sampler.inner().clone();
+    // nvidia-smi and the disk and network reads block, so they run off the UI thread.
+    tauri::async_runtime::spawn_blocking(move || sampler.sample(&running))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_store::Builder::default().build())
         .manage(JobManager::new())
+        .setup(|app| {
+            app.manage(Arc::new(metrics::Sampler::new()));
+            let handle = app.handle().clone();
+            let manager = Arc::new(SaladManager::new(
+                Box::new(salad::WindowsHost),
+                salad::Timing::LIVE,
+                Box::new(move |status: &SaladStatus| {
+                    let _ = handle.emit("salad-status", status);
+                }),
+            ));
+            app.manage(manager.clone());
+            // Watchdog: restarts Salad when idle, and keeps it closed during jobs.
+            thread::spawn(move || loop {
+                manager.tick();
+                thread::sleep(salad::WATCH_EVERY);
+            });
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             native_status,
             detect_hardware,
@@ -395,8 +520,20 @@ pub fn run() {
             submit_job_offer,
             cancel_job,
             get_job_status,
-            list_jobs
+            take_job_outputs,
+            list_jobs,
+            salad_status,
+            salad_set_backup,
+            host_metrics
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Volcore Host");
+        .build(tauri::generate_context!())
+        .expect("error while building Volcore Host")
+        .run(|app_handle, event| {
+            // Quitting Volcore closes the Salad app and engine it started or took over.
+            if let tauri::RunEvent::Exit = event {
+                if let Some(manager) = app_handle.try_state::<Arc<SaladManager>>() {
+                    manager.shutdown();
+                }
+            }
+        });
 }
