@@ -19,6 +19,8 @@
   --jj-body: var(--font-jj-body), system-ui, -apple-system, "Segoe UI", sans-serif;
   --jj-mono: var(--font-jj-mono), ui-monospace, "Cascadia Mono", Consolas, monospace;
   --jj-gutter: clamp(16px, 5vmin, 80px);
+  /* side margin: at least 6vw, and never wider than the 1240px column the header and footer use */
+  --jj-side: max(clamp(20px, 6vw, 112px), calc((100% - 1240px) / 2));
   background: var(--jj-bg);
   color: var(--jj-fg);
   font-family: var(--jj-body);
@@ -31,7 +33,7 @@
 /* ---------- panels ---------- */
 .jj .panel {
   position: relative; min-height: 100svh; overflow: hidden;
-  padding: calc(var(--jj-gutter) + 24px) var(--jj-gutter) calc(var(--jj-gutter) + 20px);
+  padding: calc(var(--jj-gutter) + 24px) var(--jj-side) calc(var(--jj-gutter) + 20px);
   display: flex; flex-direction: column; justify-content: center; gap: clamp(16px, 2.6vmin, 40px);
   border-bottom: 1px solid var(--jj-line);
   isolation: isolate;
@@ -44,7 +46,7 @@
   mask-image: radial-gradient(ellipse at 70% 30%, black, transparent 70%);
   -webkit-mask-image: radial-gradient(ellipse at 70% 30%, black, transparent 70%);
 }
-.jj .pageno { position: absolute; right: var(--jj-gutter); bottom: clamp(12px, 2.4vmin, 32px); font-family: var(--jj-mono); font-size: clamp(11px, 1.3vmin, 16px); color: var(--jj-muted); }
+.jj .pageno { position: absolute; right: var(--jj-side); bottom: clamp(12px, 2.4vmin, 32px); font-family: var(--jj-mono); font-size: clamp(11px, 1.3vmin, 16px); color: var(--jj-muted); }
 
 .jj .kicker { font-family: var(--jj-mono); font-size: clamp(12px, 1.45vmin, 19px); letter-spacing: .08em; text-transform: uppercase; color: var(--jj-accent); margin: 0; display: flex; align-items: center; gap: .7em; }
 .jj .kicker::before { content: ""; width: 2.2em; height: 2px; background: var(--jj-accent); }
