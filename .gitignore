@@ -14,3 +14,10 @@ server/.env
 sandbox/dist/
 desktop/src-tauri/resources/volcore-sandbox.tar
 desktop/src-tauri/gen/
+marketing/remotion/node_modules/
+marketing/remotion/out/
+marketing/remotion/.kit-backup/
+marketing/remotion/public/promo-*/
+marketing/edit/*/*.wav
+marketing/edit/*/*.mov
+marketing/edit/*/vo-lines/

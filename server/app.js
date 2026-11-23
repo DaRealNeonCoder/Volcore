@@ -25,6 +25,7 @@ import { newToken, hashToken, safeEqualHex, requireInternalKey, requireRenter, r
 import { openStore, TRUST, adjustTrust } from './lib/store.js';
 import { runPayouts, createPayoutProcessor, PayoutError } from './lib/payouts.js';
 import { pickProvider } from './lib/matching.js';
+import { swarmRouter } from './lib/swarm.js';
 import { newLinkCode, normalizeLinkCode, LINK_CODE_LENGTH, LINK_CODE_TTL_MS, LINK_CODE_COOLDOWN_MS } from './lib/link-codes.js';
 import { startOnboarding, accountReadiness, OnboardingError } from './lib/stripe-onboarding.js';
 
@@ -121,6 +122,7 @@ export function createVolcoreServer(config) {
     next();
   });
   app.use(cors({ origin: allowedOrigins.length ? allowedOrigins : false }));
+  app.use('/api/swarm', express.json({ limit: '256kb' }), swarmRouter(store, internalApiKey));
   app.use(express.json({ limit: '12mb' }));
 
   const server = createServer(app);

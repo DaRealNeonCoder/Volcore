@@ -4,8 +4,38 @@
     {
       "name": "desktop-vite",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["--prefix", "desktop", "run", "dev"],
+      "runtimeArgs": [
+        "--prefix",
+        "desktop",
+        "run",
+        "dev"
+      ],
       "port": 1420
+    },
+    {
+      "name": "website",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "website",
+        "run",
+        "dev"
+      ],
+      "port": 3000
+    },
+    {
+      "name": "website-prod",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "website",
+        "run",
+        "start",
+        "--",
+        "-p",
+        "3001"
+      ],
+      "port": 3001
     }
   ]
 }

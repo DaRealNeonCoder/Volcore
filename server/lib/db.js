@@ -134,6 +134,41 @@ const MIGRATIONS = [
     PRIMARY KEY (renter_id, provider_id)
   );
   `,
+  `
+  CREATE TABLE swarm_tasks (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    brief TEXT NOT NULL,
+    repo TEXT,
+    revision TEXT,
+    state TEXT NOT NULL CHECK(state IN ('active','completed','stopped')),
+    created_at INTEGER NOT NULL
+  );
+  CREATE UNIQUE INDEX swarm_one_active ON swarm_tasks(state) WHERE state='active';
+  CREATE TABLE swarm_items (
+    id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL REFERENCES swarm_tasks(id),
+    position INTEGER NOT NULL,
+    stage INTEGER NOT NULL,
+    brief TEXT NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('queued','working','review','accepted')),
+    feedback TEXT,
+    UNIQUE(task_id, position)
+  );
+  CREATE TABLE swarm_attempts (
+    id TEXT PRIMARY KEY,
+    item_id TEXT NOT NULL REFERENCES swarm_items(id),
+    token_hash TEXT NOT NULL UNIQUE,
+    state TEXT NOT NULL CHECK(state IN ('working','expired','released','review','accepted','returned','stopped')),
+    started_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    report TEXT,
+    evidence TEXT,
+    note TEXT
+  );
+  CREATE UNIQUE INDEX swarm_live_attempt ON swarm_attempts(item_id) WHERE state IN ('working','review','accepted');
+  CREATE INDEX swarm_attempt_expiry ON swarm_attempts(expires_at) WHERE state='working';
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

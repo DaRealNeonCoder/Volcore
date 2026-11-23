@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Menu, X, ArrowUpRight, CircleUserRound, LogOut, ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { authClient } from "@/lib/auth-client";
@@ -14,6 +15,11 @@ const navItems = [
 ];
 
 export function SiteHeader() {
+  const path = usePathname();
+  return path === "/" || path === "/swarm/manage" ? null : <ComputeHeader />;
+}
+
+function ComputeHeader() {
   const [open, setOpen] = useState(false);
   const { data: session } = authClient.useSession();
 

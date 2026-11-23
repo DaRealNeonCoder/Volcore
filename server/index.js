@@ -58,7 +58,7 @@ const { server } = createVolcoreServer({
 server.on('close', () => store.close());
 
 const PORT = Number(env.PORT) || 3001;
-server.listen(PORT, () => {
+server.listen(PORT, env.VOLCORE_LISTEN_HOST || undefined, () => {
   console.log(`Volcore server on :${PORT}`);
   console.log(`Job signing public key: ${publicKeyB64(signingKey)}`);
   console.log(`Payout mode: ${payoutMode}`);

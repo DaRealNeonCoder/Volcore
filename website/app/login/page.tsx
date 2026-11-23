@@ -16,7 +16,7 @@ export default function LoginPage() {
     try {
       const result = await authClient.signIn.social({
         provider: "google",
-        callbackURL: "/dashboard",
+        callbackURL: new URLSearchParams(window.location.search).get("next") === "/swarm/manage" ? "/swarm/manage" : "/dashboard",
       });
 
       if (result.error) {

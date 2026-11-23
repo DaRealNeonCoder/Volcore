@@ -1,0 +1,352 @@
+{
+ "schema": 1,
+ "id": "promo-volcore",
+ "created": "2026-11-18T20:06",
+ "duration": 17.9,
+ "segments": [],
+ "inserts": [
+  {
+   "id": "c01",
+   "kind": "scene",
+   "type": "hook",
+   "mode": "full",
+   "variant": "slam",
+   "segment": null,
+   "start": 0.0,
+   "dur": 2.6,
+   "at": "0",
+   "tone": null,
+   "text": {
+    "lines": [
+     "Your GPU sleeps",
+     "when you do."
+    ],
+    "accent": "sleeps",
+    "label": null
+   },
+   "items": null,
+   "value": null,
+   "media": null,
+   "interaction": null,
+   "box": null,
+   "side": null,
+   "source": {
+    "kind": "brief",
+    "ref": "VO line 1 (framing, asserts nothing)"
+   },
+   "what": "hook: the idle GPU",
+   "why": "opens the gap: your hardware does nothing while you're away",
+   "transition_in": "slide",
+   "transition_out": "slide",
+   "sound": "hit",
+   "hide_subtitles": true,
+   "status": "ready",
+   "fallback": "main footage"
+  },
+  {
+   "id": "c06",
+   "kind": "scene",
+   "type": "slogan",
+   "mode": "full",
+   "variant": null,
+   "segment": null,
+   "start": 2.6,
+   "dur": 3.5,
+   "at": "2.60",
+   "tone": null,
+   "text": {
+    "lines": [
+     "Rent it out",
+     "while it idles."
+    ],
+    "accent": "idles",
+    "label": null
+   },
+   "items": null,
+   "value": null,
+   "media": null,
+   "interaction": null,
+   "box": null,
+   "side": null,
+   "source": {
+    "kind": "brief",
+    "ref": "owner's brief: renting your GPU out when you're not using it"
+   },
+   "what": "the main idea",
+   "why": "the one thought the video sells",
+   "transition_in": "slide",
+   "transition_out": "slide",
+   "sound": null,
+   "hide_subtitles": true,
+   "status": "ready",
+   "fallback": "main footage"
+  },
+  {
+   "id": "c03",
+   "kind": "scene",
+   "type": "contrast",
+   "mode": "full",
+   "variant": null,
+   "segment": null,
+   "start": 6.1,
+   "dur": 4.6,
+   "at": "6.10",
+   "tone": null,
+   "text": {
+    "lines": [
+     "Linux server setup",
+     "One Windows app"
+    ],
+    "accent": null,
+    "label": null
+   },
+   "items": [
+    {
+     "text": "Linux server setup"
+    },
+    {
+     "text": "One Windows app",
+     "t": 8.3
+    }
+   ],
+   "value": null,
+   "media": null,
+   "interaction": null,
+   "box": null,
+   "side": null,
+   "source": {
+    "kind": "agent",
+    "ref": "Vast.ai hosting docs (Ubuntu, port configuration); website/app/download/page.tsx (Windows host app)"
+   },
+   "what": "before: server setup; after: one app",
+   "why": "the easier-setup claim, shown as a swap",
+   "transition_in": "slide",
+   "transition_out": "slide",
+   "sound": "card",
+   "hide_subtitles": true,
+   "status": "ready",
+   "fallback": "main footage"
+  },
+  {
+   "id": "c04",
+   "kind": "scene",
+   "type": "stat",
+   "mode": "full",
+   "variant": null,
+   "segment": null,
+   "start": 10.7,
+   "dur": 3.2,
+   "at": "10.70",
+   "tone": null,
+   "text": {
+    "lines": [
+     "planned platform fee"
+    ],
+    "accent": null,
+    "label": "IN ALPHA"
+   },
+   "items": null,
+   "value": {
+    "from": 5,
+    "to": 5,
+    "prefix": "<",
+    "suffix": "%"
+   },
+   "media": null,
+   "interaction": null,
+   "box": null,
+   "side": null,
+   "source": {
+    "kind": "client",
+    "ref": "owner in chat, 2026-11-18: fee policy will be under 5%"
+   },
+   "what": "the planned fee",
+   "why": "the cheaper claim, with 'planned' on screen",
+   "transition_in": "slide",
+   "transition_out": "slide",
+   "sound": "bell",
+   "hide_subtitles": true,
+   "status": "ready",
+   "fallback": "main footage"
+  },
+  {
+   "id": "c07",
+   "kind": "scene",
+   "type": "cta",
+   "mode": "full",
+   "variant": "tap",
+   "segment": null,
+   "start": 13.9,
+   "dur": 4.0,
+   "at": "13.90",
+   "tone": null,
+   "text": {
+    "lines": [
+     "Volcore is in alpha",
+     "Download for Windows"
+    ],
+    "accent": null,
+    "label": null
+   },
+   "items": null,
+   "value": null,
+   "media": null,
+   "interaction": {
+    "kind": "tap",
+    "t": 15.69
+   },
+   "box": null,
+   "side": null,
+   "source": {
+    "kind": "brand",
+    "ref": "website/app/download/page.tsx button text; alpha status from the owner, 2026-11-18"
+   },
+   "what": "CTA: download the host app",
+   "why": "the one action for a GPU owner",
+   "transition_in": "slide",
+   "transition_out": "slide",
+   "sound": "tap",
+   "hide_subtitles": true,
+   "status": "ready",
+   "fallback": "main footage"
+  }
+ ],
+ "keep_clear": [],
+ "captions_id": "f9bd0e2195ec",
+ "brand": "volcore",
+ "settings": {
+  "brand": "volcore",
+  "style": "brand",
+  "subtitles": null,
+  "subtitles_shade": null,
+  "intensity": "moderate",
+  "use_broll": false,
+  "use_project_footage": true,
+  "use_local_footage": true,
+  "use_generated_footage": true,
+  "use_memes": false,
+  "use_local_memes": true,
+  "broll_priority": [
+   "project",
+   "local",
+   "generated"
+  ],
+  "meme_priority": [
+   "local"
+  ],
+  "footage_dirs": [
+   "footage",
+   "broll"
+  ],
+  "memes_dirs": [
+   "memes"
+  ],
+  "generation_engines": [
+   "code"
+  ],
+  "library_dirs": [],
+  "meme_size": "s",
+  "scene_tone": "feature",
+  "use_scenes": true,
+  "brand_tone": {
+   "label": "Tech, precise",
+   "for": "SaaS, IT, fintech, software products and tools",
+   "intensity": "moderate",
+   "motion": "lively",
+   "loudness": "lively",
+   "memes": {
+    "allowed": true,
+    "default": false,
+    "max": 2,
+    "size_max": "s",
+    "cutaway": false
+   },
+   "broll_default": true,
+   "transitions": [
+    "cut",
+    "fade",
+    "slide",
+    "whip",
+    "flash"
+   ],
+   "flash_max": 1,
+   "whip_max": 4,
+   "shake": false,
+   "overshoot": false,
+   "full_scenes_max": 3,
+   "scene_tones": [
+    "feature",
+    "punchy",
+    "calm",
+    "deadpan"
+   ],
+   "scene_tone": "feature",
+   "sfx": "moderate",
+   "preset": "tech"
+  }
+ },
+ "provenance": {
+  "brand": "reel.json",
+  "style": "reel.json",
+  "subtitles": "defaults",
+  "subtitles_shade": "defaults",
+  "intensity": "tone:tech",
+  "use_broll": "reel.json",
+  "use_project_footage": "defaults",
+  "use_local_footage": "defaults",
+  "use_generated_footage": "defaults",
+  "use_memes": "reel.json",
+  "use_local_memes": "defaults",
+  "broll_priority": "defaults",
+  "meme_priority": "defaults",
+  "footage_dirs": "defaults",
+  "memes_dirs": "defaults",
+  "generation_engines": "defaults",
+  "library_dirs": "defaults",
+  "meme_size": "tone:tech",
+  "scene_tone": "reel.json",
+  "use_scenes": "reel.json",
+  "brand_tone": "brand:volcore"
+ },
+ "effective": {
+  "broll": false,
+  "project_footage": false,
+  "local_footage": false,
+  "generated_code": false,
+  "memes": false,
+  "local_memes": false,
+  "scenes": true,
+  "online_footage": false,
+  "generated_prompts": false,
+  "generate_now": false,
+  "online_memes": false,
+  "online_footage_providers": [],
+  "online_meme_providers": []
+ },
+ "fallback": {
+  "broll": "use_broll=false",
+  "project_footage": "off",
+  "local_footage": "off",
+  "generated_code": "off",
+  "memes": "use_memes=false",
+  "local_memes": "off",
+  "online_footage": "off",
+  "generated_prompts": "off",
+  "generate_now": "off",
+  "online_memes": "off"
+ },
+ "budget": {
+  "label": "moderate",
+  "broll_per_30s": 3,
+  "memes_max": 2,
+  "coverage_max": 0.22,
+  "min_gap_s": 3.5,
+  "broll_max": 2,
+  "coverage_max_s": 3.94
+ },
+ "format": "scenes-only",
+ "end_card": {
+  "kind": "sting",
+  "seconds": 2.6
+ }
+}

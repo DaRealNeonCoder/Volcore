@@ -1,0 +1,139 @@
+{
+ "id": "promo-volcore",
+ "duration": 17.9,
+ "inserts": [],
+ "scenes": [
+  {
+   "id": "c01",
+   "type": "hook",
+   "mode": "full",
+   "variant": "slam",
+   "start": 0.0,
+   "dur": 2.6,
+   "source": {
+    "kind": "brief",
+    "ref": "VO line 1 (framing, asserts nothing)"
+   },
+   "transition_in": "slide",
+   "transition_out": "slide",
+   "sound": "hit",
+   "tone": "feature",
+   "text": {
+    "lines": [
+     "Your GPU sleeps",
+     "when you do."
+    ],
+    "accent": "sleeps"
+   },
+   "hide_subtitles": true
+  },
+  {
+   "id": "c06",
+   "type": "slogan",
+   "mode": "full",
+   "start": 2.6,
+   "dur": 3.5,
+   "source": {
+    "kind": "brief",
+    "ref": "owner's brief: renting your GPU out when you're not using it"
+   },
+   "transition_in": "slide",
+   "transition_out": "slide",
+   "tone": "feature",
+   "text": {
+    "lines": [
+     "Rent it out",
+     "while it idles."
+    ],
+    "accent": "idles"
+   },
+   "hide_subtitles": true
+  },
+  {
+   "id": "c03",
+   "type": "contrast",
+   "mode": "full",
+   "start": 6.1,
+   "dur": 4.6,
+   "source": {
+    "kind": "agent",
+    "ref": "Vast.ai hosting docs (Ubuntu, port configuration); website/app/download/page.tsx (Windows host app)"
+   },
+   "transition_in": "slide",
+   "transition_out": "slide",
+   "sound": "card",
+   "tone": "feature",
+   "text": {
+    "lines": [
+     "Linux server setup",
+     "One Windows app"
+    ]
+   },
+   "items": [
+    {
+     "text": "Linux server setup"
+    },
+    {
+     "text": "One Windows app",
+     "t": 8.3
+    }
+   ],
+   "hide_subtitles": true
+  },
+  {
+   "id": "c04",
+   "type": "stat",
+   "mode": "full",
+   "start": 10.7,
+   "dur": 3.2,
+   "value": {
+    "from": 5,
+    "to": 5,
+    "prefix": "<",
+    "suffix": "%"
+   },
+   "source": {
+    "kind": "client",
+    "ref": "owner in chat, 2026-11-18: fee policy will be under 5%"
+   },
+   "transition_in": "slide",
+   "transition_out": "slide",
+   "sound": "bell",
+   "tone": "feature",
+   "text": {
+    "lines": [
+     "planned platform fee"
+    ],
+    "label": "IN ALPHA"
+   },
+   "hide_subtitles": true
+  },
+  {
+   "id": "c07",
+   "type": "cta",
+   "mode": "full",
+   "variant": "tap",
+   "start": 13.9,
+   "dur": 4.0,
+   "source": {
+    "kind": "brand",
+    "ref": "website/app/download/page.tsx button text; alpha status from the owner, 2026-11-18"
+   },
+   "transition_in": "slide",
+   "transition_out": "slide",
+   "sound": "tap",
+   "tone": "feature",
+   "text": {
+    "lines": [
+     "Volcore is in alpha",
+     "Download for Windows"
+    ]
+   },
+   "interaction": {
+    "kind": "tap",
+    "t": 15.69
+   },
+   "hide_subtitles": true
+  }
+ ]
+}

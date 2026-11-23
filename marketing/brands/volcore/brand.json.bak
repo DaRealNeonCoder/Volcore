@@ -1,0 +1,74 @@
+{
+ "schema": 2,
+ "slug": "volcore",
+ "name": "Volcore",
+ "description": "Open compute marketplace: rent out your idle GPU or rent compute by the hour",
+ "language": "en",
+ "colors": {
+  "primary": "#0C0D12",
+  "accent": "#E85D3A",
+  "light": "#F3F4F7",
+  "text_on_primary": "#F3F4F7",
+  "text_on_accent": "#0C0D12",
+  "extra": {}
+ },
+ "fonts": {
+  "heading": {
+   "family": "Inter Tight",
+   "weights": [
+    600,
+    700,
+    800
+   ],
+   "source": "google"
+  },
+  "body": {
+   "family": "Inter",
+   "weights": [
+    500,
+    600,
+    700
+   ],
+   "source": "google"
+  }
+ },
+ "logos": {
+  "mark_on_light": "assets/Square310x310Logo.png"
+ },
+ "lut": null,
+ "tagline": "Compute for the work ahead.",
+ "guide": null,
+ "rules": "rules.md",
+ "styles": {
+  "default": "marker",
+  "allowed": [
+   "marker",
+   "brand",
+   "minimal",
+   "editorial",
+   "bold"
+  ]
+ },
+ "subtitles_default": "accent",
+ "motion": null,
+ "tone": {
+  "preset": "tech"
+ },
+ "voice": "",
+ "forbidden_imagery": [],
+ "forbidden_imagery_en": [],
+ "cta_library": null,
+ "asset_verdicts": null,
+ "approver": "the Volcore owner",
+ "account": "business",
+ "music_policy": "do not burn in without a commercial license; pick the track in the app when publishing",
+ "memes_policy": "strict",
+ "inserts": {},
+ "brandbook": [],
+ "fonts_found": null,
+ "examples": [],
+ "derived": [],
+ "created": "2026-11-18",
+ "updated": "2026-11-18",
+ "last_used": null
+}

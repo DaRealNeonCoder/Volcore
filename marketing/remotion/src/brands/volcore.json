@@ -1,0 +1,65 @@
+{
+ "slug": "volcore",
+ "name": "Volcore",
+ "tagline": "Compute for the work ahead.",
+ "colors": {
+  "primary": "#0C0D12",
+  "accent": "#E85D3A",
+  "light": "#F3F4F7",
+  "text_on_primary": "#F3F4F7",
+  "text_on_accent": "#0C0D12",
+  "extra": {}
+ },
+ "fonts": {
+  "heading": {
+   "family": "Inter Tight",
+   "weights": [
+    600,
+    700,
+    800
+   ],
+   "source": "google"
+  },
+  "body": {
+   "family": "Inter",
+   "weights": [
+    500,
+    600,
+    700
+   ],
+   "source": "google"
+  }
+ },
+ "logos": {
+  "mark_on_light": "brands/volcore/Square310x310Logo.png",
+  "mark_on_dark": "brands/volcore/Square310x310Logo.png"
+ },
+ "motion": "lively",
+ "tone": {
+  "preset": "tech",
+  "label": "Tech, precise",
+  "loudness": "lively",
+  "overshoot": false,
+  "shake": false,
+  "scene_tone": "feature",
+  "scene_tones": [
+   "feature",
+   "punchy",
+   "calm",
+   "deadpan"
+  ],
+  "full_scenes_max": 3,
+  "transitions": [
+   "cut",
+   "fade",
+   "slide",
+   "whip",
+   "flash"
+  ],
+  "flash_max": 1,
+  "whip_max": 4,
+  "sfx": "moderate"
+ },
+ "subtitles_default": "accent",
+ "style_default": "marker"
+}

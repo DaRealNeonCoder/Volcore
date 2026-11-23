@@ -1,0 +1,909 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Volcore Job Journey</title>
+<meta name="description" content="Follow one Volcore job from a sleeping home GPU, through five checks and a sealed sandbox, to the bill.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script>
+  // Theme + capture flags before paint
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var root = document.documentElement;
+    var t = q.get('theme');
+    if (!t) { try { t = localStorage.getItem('vc-theme'); } catch (e) {} }
+    if (t === 'light' || t === 'dark') root.setAttribute('data-theme', t);
+    if (q.has('capture')) root.classList.add('capture');
+  })();
+</script>
+<style>
+:root {
+  --bg: #0c0d12;
+  --surface: #15161d;
+  --surface-2: #1b1c24;
+  --line: rgba(255,255,255,.1);
+  --line-strong: rgba(255,255,255,.2);
+  --muted: #92939f;
+  --fg: #f3f4f7;
+  --accent: #e85d3a;
+  --accent-bright: #f0704e;
+  --accent-soft: rgba(232,93,58,.12);
+  --glow: rgba(232,93,58,.35);
+  --on-accent: #0c0d12;
+  --fail: #ff4766;
+  --fail-soft: rgba(255,71,102,.14);
+  --grid: rgba(255,255,255,.045);
+  --display: "Inter Tight", "Inter", system-ui, sans-serif;
+  --body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --gutter: clamp(16px, 5vmin, 80px);
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #f3f4f7; --surface: #ffffff; --surface-2: #e8e9ee;
+    --line: rgba(12,13,18,.12); --line-strong: rgba(12,13,18,.24);
+    --muted: #5b5d69; --fg: #0c0d12; --accent: #d64f2d; --accent-bright: #e85d3a;
+    --accent-soft: rgba(214,79,45,.1); --glow: rgba(214,79,45,.25);
+    --fail: #d81b44; --fail-soft: rgba(216,27,68,.1); --grid: rgba(12,13,18,.06);
+    color-scheme: light;
+  }
+}
+:root[data-theme="light"] {
+  --bg: #f3f4f7; --surface: #ffffff; --surface-2: #e8e9ee;
+  --line: rgba(12,13,18,.12); --line-strong: rgba(12,13,18,.24);
+  --muted: #5b5d69; --fg: #0c0d12; --accent: #d64f2d; --accent-bright: #e85d3a;
+  --accent-soft: rgba(214,79,45,.1); --glow: rgba(214,79,45,.25);
+  --fail: #d81b44; --fail-soft: rgba(216,27,68,.1); --grid: rgba(12,13,18,.06);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { color-scheme: dark; }
+}
+:root[data-theme="dark"] { color-scheme: dark; }
+
+* { box-sizing: border-box; }
+html { background: var(--bg); scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font-family: var(--body); font-size: clamp(15px, 1.9vmin, 26px); line-height: 1.5;
+  -webkit-font-smoothing: antialiased; overflow-x: hidden;
+}
+button { font: inherit; color: inherit; cursor: pointer; }
+::selection { background: var(--glow); }
+
+/* ---------- nav ---------- */
+.nav {
+  position: fixed; inset: 0 0 auto 0; z-index: 50;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px var(--gutter);
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.brand { display: flex; align-items: center; gap: 10px; font-family: var(--display); font-weight: 800; letter-spacing: -.03em; font-size: 18px; }
+.brand svg { width: 28px; height: 28px; }
+.nav-right { display: flex; align-items: center; gap: 8px; }
+.pill-group { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; background: var(--surface); }
+.pill-group button { border: 0; background: transparent; padding: 5px 11px; border-radius: 999px; font-weight: 600; font-size: 13px; color: var(--muted); }
+.pill-group button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.alpha-tag { font-family: var(--mono); font-size: 12px; color: var(--muted); letter-spacing: .04em; text-transform: uppercase; }
+@media (max-width: 560px) { .alpha-tag { display: none; } }
+.capture .nav { display: none; }
+
+/* ---------- panels ---------- */
+.panel {
+  position: relative; min-height: 100svh; overflow: hidden;
+  padding: calc(var(--gutter) + 40px) var(--gutter) calc(var(--gutter) + 20px);
+  display: flex; flex-direction: column; justify-content: center; gap: clamp(16px, 2.6vmin, 40px);
+  border-bottom: 1px solid var(--line);
+  isolation: isolate;
+}
+.capture .panel { padding-top: var(--gutter); }
+.panel::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: clamp(36px, 5vmin, 64px) clamp(36px, 5vmin, 64px);
+  mask-image: radial-gradient(ellipse at 70% 30%, black, transparent 70%);
+  -webkit-mask-image: radial-gradient(ellipse at 70% 30%, black, transparent 70%);
+}
+.watermark {
+  position: absolute; left: var(--gutter); bottom: clamp(12px, 2.4vmin, 32px);
+  display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: clamp(11px, 1.3vmin, 16px); color: var(--muted);
+}
+.watermark svg { width: 1.6em; height: 1.6em; }
+.watermark b { font-family: var(--display); color: var(--fg); letter-spacing: -.02em; font-size: 1.15em; }
+.pageno { position: absolute; right: var(--gutter); bottom: clamp(12px, 2.4vmin, 32px); font-family: var(--mono); font-size: clamp(11px, 1.3vmin, 16px); color: var(--muted); }
+
+.kicker { font-family: var(--mono); font-size: clamp(12px, 1.45vmin, 19px); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin: 0; display: flex; align-items: center; gap: .7em; }
+.kicker::before { content: ""; width: 2.2em; height: 2px; background: var(--accent); }
+h1, h2 { font-family: var(--display); font-weight: 800; letter-spacing: -.045em; line-height: .95; margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(42px, 9.2vmin, 168px); }
+h2 { font-size: clamp(32px, 6vmin, 104px); max-width: 18ch; }
+.lede { color: var(--muted); max-width: 52ch; margin: 0; text-wrap: pretty; }
+.lede strong { color: var(--fg); font-weight: 600; }
+.head { display: grid; gap: clamp(10px, 1.8vmin, 24px); }
+
+mark {
+  color: var(--on-accent); background: linear-gradient(var(--accent), var(--accent)) no-repeat 0 55% / 100% 82%;
+  padding: 0 .1em; margin: 0 -.02em; border-radius: .06em;
+  animation: marker 1s .3s cubic-bezier(.2,.8,.2,1) both;
+}
+@keyframes marker { from { background-size: 0% 82%; color: var(--fg); } }
+
+.split { display: grid; gap: clamp(24px, 4vmin, 64px); grid-template-columns: 1fr; align-items: center; }
+@media (min-aspect-ratio: 9/10) and (min-width: 900px) {
+  .split { grid-template-columns: 1.08fr 1fr; }
+}
+
+/* ---------- hero ---------- */
+#hero { background: radial-gradient(ellipse 60% 55% at 78% 48%, var(--accent-soft), transparent 70%); }
+.hero-copy { display: grid; gap: clamp(16px, 2.6vmin, 36px); }
+.hero-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.btn {
+  display: inline-flex; align-items: center; gap: .6em; text-decoration: none;
+  background: var(--accent); color: var(--on-accent); font-weight: 700; border: 0;
+  padding: .75em 1.2em; border-radius: 999px; font-size: clamp(14px, 1.7vmin, 22px);
+  box-shadow: 0 0 0 0 var(--glow); transition: box-shadow .25s, transform .25s;
+}
+.btn:hover { box-shadow: 0 0 0 8px var(--glow); }
+.btn:active { transform: scale(.97); }
+.btn .arrow { display: inline-block; animation: bob 1.6s ease-in-out infinite; }
+@keyframes bob { 50% { transform: translateY(3px); } }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; max-width: 640px; }
+.stat { background: var(--bg); padding: clamp(10px, 1.6vmin, 20px) clamp(12px, 1.8vmin, 22px); }
+.stat b { display: block; font-family: var(--display); font-size: clamp(24px, 4vmin, 60px); letter-spacing: -.04em; line-height: 1; }
+.stat span { display: block; color: var(--muted); font-size: clamp(11px, 1.35vmin, 17px); margin-top: .4em; line-height: 1.3; }
+
+.rig { position: relative; display: grid; gap: clamp(12px, 2vmin, 24px); justify-items: center; }
+.rig svg { width: 100%; max-width: 760px; height: auto; overflow: visible; }
+.rig .pcb { fill: var(--surface-2); stroke: var(--line-strong); stroke-width: 2; }
+.rig .shroud { fill: var(--surface); stroke: var(--line); stroke-width: 2; }
+.rig .fan-ring { fill: var(--bg); stroke: var(--line-strong); stroke-width: 2; }
+.rig .blade { fill: var(--muted); opacity: .55; }
+.rig .hub { fill: var(--surface-2); stroke: var(--line-strong); stroke-width: 2; }
+.rig .fingers rect { fill: #c9a24a; opacity: .75; }
+.rig .ledbar { fill: var(--accent); opacity: .12; transition: opacity .6s; }
+.rig .core { fill: var(--accent); opacity: 0; transition: opacity .8s; filter: blur(22px); }
+.fan { transform-box: fill-box; transform-origin: center; animation: spin var(--spin, 6s) linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.zz text { font-family: var(--display); font-weight: 800; fill: var(--muted); opacity: 0; }
+.rig[data-state="idle"] .zz text { animation: zz 2.4s ease-out infinite; }
+.rig[data-state="idle"] .zz text:nth-child(2) { animation-delay: .8s; }
+.rig[data-state="idle"] .zz text:nth-child(3) { animation-delay: 1.6s; }
+@keyframes zz { 0% { opacity: 0; transform: translate(0,0); } 30% { opacity: .9; } 100% { opacity: 0; transform: translate(26px,-44px); } }
+.rig[data-state="offer"] .ledbar { opacity: .5; }
+.rig[data-state="running"] .ledbar { opacity: 1; }
+.rig[data-state="running"] .core { opacity: .55; }
+.rig[data-state="running"] .blade { fill: var(--accent); opacity: .85; }
+.packet-in { fill: var(--accent); opacity: 0; }
+.rig[data-state="offer"] .packet-in { animation: drop 1.2s cubic-bezier(.3,.7,.2,1) forwards; }
+@keyframes drop { 0% { opacity: 0; transform: translateY(-80px); } 40% { opacity: 1; } 100% { opacity: 1; transform: translateY(0); } }
+.status {
+  display: inline-flex; align-items: center; gap: .7em; font-family: var(--mono); font-size: clamp(12px, 1.6vmin, 20px);
+  border: 1px solid var(--line); background: var(--surface); padding: .55em 1em; border-radius: 999px; min-width: 18ch; justify-content: center;
+}
+.status i { width: .62em; height: .62em; border-radius: 50%; background: var(--muted); }
+.rig[data-state="offer"] .status i, .rig[data-state="running"] .status i { background: var(--accent); box-shadow: 0 0 0 4px var(--glow); }
+.steps { display: flex; gap: 6px; }
+.steps span { width: 28px; height: 4px; border-radius: 4px; background: var(--line-strong); transition: background .4s; }
+.steps span.on { background: var(--accent); }
+
+/* ---------- gates ---------- */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip {
+  border: 1px solid var(--line-strong); background: var(--surface); border-radius: 999px;
+  padding: .5em 1em; font-size: clamp(13px, 1.5vmin, 19px); font-weight: 600; transition: background .2s, border-color .2s, color .2s;
+}
+.chip:hover { border-color: var(--accent); }
+.chip[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.chip .k { font-family: var(--mono); font-weight: 500; color: var(--accent); margin-right: .4em; }
+.chip[aria-pressed="true"] .k { color: var(--accent); }
+
+.track { position: relative; display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: clamp(8px, 1.4vmin, 20px); padding-top: clamp(26px, 3.2vmin, 44px); }
+.rail { position: absolute; height: 3px; background: var(--line-strong); border-radius: 3px; }
+.rail-fill { position: absolute; inset: 0; background: var(--accent); border-radius: 3px; transform-origin: left center; transform: scaleX(0); transition: transform .45s cubic-bezier(.4,.1,.2,1); }
+.rail.vertical .rail-fill { transform-origin: center top; transform: scaleY(0); }
+.gate {
+  position: relative; border: 1px solid var(--line); background: var(--surface); border-radius: 16px;
+  padding: clamp(28px, 3.6vmin, 46px) clamp(10px, 1.4vmin, 18px) clamp(12px, 1.6vmin, 20px);
+  transition: border-color .3s, background .3s, transform .3s;
+  min-height: clamp(150px, 22vmin, 290px);
+}
+.gate .dot {
+  position: absolute; top: 0; left: 50%; width: clamp(26px, 3.4vmin, 44px); height: clamp(26px, 3.4vmin, 44px);
+  transform: translate(-50%, -50%); border-radius: 50%; background: var(--bg); border: 2px solid var(--line-strong);
+  display: grid; place-items: center; font-family: var(--mono); font-weight: 600; font-size: clamp(11px, 1.4vmin, 18px); color: var(--muted);
+  transition: background .3s, border-color .3s, color .3s;
+}
+.gate h3 { font-family: var(--display); font-weight: 700; letter-spacing: -.03em; margin: 0 0 .35em; font-size: clamp(16px, 2.3vmin, 34px); line-height: 1.05; }
+.gate p { margin: 0; color: var(--muted); font-size: clamp(12px, 1.45vmin, 18px); line-height: 1.38; }
+.gate.pass { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.gate.pass .dot { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.gate.check { transform: translateY(-4px); border-color: var(--fg); }
+.gate.fail { border-color: var(--fail); background: var(--fail-soft); }
+.gate.fail .dot { background: var(--fail); border-color: var(--fail); color: #fff; }
+.gate.vm { background: transparent; border-style: dashed; }
+.gate.vm.live { background: var(--accent); border-color: var(--accent); border-style: solid; color: var(--on-accent); }
+.gate.vm.live p { color: var(--on-accent); opacity: .8; }
+.gate.vm.live .dot { background: var(--on-accent); border-color: var(--on-accent); color: var(--accent); }
+.packet {
+  position: absolute; left: 0; top: 0; width: clamp(16px, 2vmin, 26px); height: clamp(16px, 2vmin, 26px);
+  border-radius: 6px; background: var(--fg); box-shadow: 0 0 0 5px var(--glow), 0 0 28px var(--glow); z-index: 3;
+  transition: transform .45s cubic-bezier(.4,.1,.2,1), background .3s, opacity .4s; opacity: 0;
+}
+.packet.dead { background: var(--fail); box-shadow: 0 0 0 5px var(--fail-soft), 0 0 28px var(--fail-soft); animation: shake .4s; }
+@keyframes shake { 25% { margin-left: -8px; } 50% { margin-left: 7px; } 75% { margin-left: -4px; } }
+.console {
+  font-family: var(--mono); font-size: clamp(12px, 1.45vmin, 18px); background: var(--surface); border: 1px solid var(--line);
+  border-radius: 14px; padding: clamp(12px, 1.8vmin, 22px) clamp(14px, 2vmin, 24px); min-height: calc(6 * 1.6em + 2 * clamp(12px, 1.8vmin, 22px));
+  display: grid; align-content: start; gap: .25em; line-height: 1.35;
+}
+.console div { display: flex; gap: 1em; animation: slidein .3s ease-out both; }
+.console .t { color: var(--muted); flex: none; }
+.console .ok { color: var(--fg); }
+.console .ok::before { content: "✓ "; color: var(--accent); }
+.console .bad { color: var(--fail); font-weight: 600; }
+.console .bad::before { content: "✕ "; }
+.console .go { color: var(--accent); font-weight: 600; }
+.console .go::before { content: "▶ "; }
+@keyframes slidein { from { opacity: 0; transform: translateX(-8px); } }
+
+@media (max-width: 720px), (max-aspect-ratio: 3/4) {
+  .track { grid-template-columns: 1fr; padding-top: 0; padding-left: clamp(40px, 6vw, 80px); }
+  .gate { min-height: 0; padding: clamp(14px, 2vw, 26px) clamp(16px, 2.4vw, 30px); display: grid; grid-template-columns: minmax(0, 13ch) 1fr; gap: 0 1.2em; align-items: baseline; }
+  .gate h3 { margin: 0; }
+  .gate .dot { top: 50%; left: calc(-1 * clamp(40px, 6vw, 80px) / 2 - 2px); transform: translate(-50%, -50%); }
+  .rail { width: 3px; }
+}
+@media (max-width: 480px) { .gate { grid-template-columns: 1fr; } .gate h3 { margin-bottom: .25em; } }
+/* tall screens and 9:16 captures: scale with width, fill the height */
+@media (max-aspect-ratio: 3/4) and (min-width: 721px) {
+  body { font-size: 2.3vw; }
+  h1 { font-size: 11vw; }
+  h2 { font-size: 8.2vw; }
+  .kicker { font-size: 1.9vw; }
+  .gate h3 { font-size: 3.2vw; }
+  .gate p, .console, .term, .layer-info li, .term-note, .fine { font-size: 2vw; }
+  .layer > .tag { font-size: 1.8vw; }
+  .layer-info h3, .limit h3 { font-size: 3.6vw; }
+  .limit p, .bar-row, .ctrl label, .ctrl .lbl, .ctrl output, .chip, .stage { font-size: 2vw; }
+  .fact b { font-size: 7vw; }
+  .fact span, .stat span { font-size: 1.9vw; }
+  .stat b { font-size: 5.4vw; }
+  .zero h3 { font-size: 4.4vw; }
+  .signoff .tagline { font-size: 8vw; }
+  .panel { gap: 4.4vw; }
+}
+
+/* ---------- cage ---------- */
+.layers { display: grid; }
+.layer {
+  position: relative; border: 1.5px solid var(--line-strong); border-radius: clamp(16px, 2.4vmin, 30px);
+  padding: clamp(38px, 5vmin, 64px) clamp(12px, 2vmin, 28px) clamp(12px, 2vmin, 28px);
+  transition: border-color .3s, background .3s, box-shadow .3s; cursor: default;
+}
+.layer > .tag {
+  position: absolute; top: clamp(10px, 1.5vmin, 20px); left: clamp(12px, 2vmin, 28px); display: flex; gap: .6em; align-items: baseline;
+  font-family: var(--mono); font-size: clamp(11px, 1.4vmin, 18px); color: var(--muted); white-space: nowrap;
+}
+.layer > .tag b { font-family: var(--display); font-size: 1.25em; letter-spacing: -.02em; color: var(--fg); }
+.layer.l1 { background: var(--surface); }
+.layer.l2 { background: var(--bg); }
+.layer.l3 { background: var(--surface); }
+.layer.l4 { background: var(--bg); border-style: dashed; min-height: clamp(70px, 10vmin, 140px); display: grid; place-items: center; padding-top: clamp(38px, 5vmin, 64px); }
+.layer.on { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft) inset; }
+.ram-chip { font-family: var(--mono); font-size: clamp(12px, 1.5vmin, 20px); display: flex; gap: .8em; flex-wrap: wrap; justify-content: center; }
+.ram-chip span { border: 1px solid var(--line-strong); padding: .3em .7em; border-radius: 8px; }
+.cage-side { display: grid; gap: clamp(14px, 2.2vmin, 28px); }
+.layer-info { border-left: 3px solid var(--accent); padding-left: clamp(12px, 1.8vmin, 22px); min-height: 7.6em; }
+.layer-info h3 { margin: 0 0 .4em; font-family: var(--display); font-size: clamp(18px, 2.6vmin, 38px); letter-spacing: -.03em; }
+.layer-info ul { margin: 0; padding: 0; list-style: none; display: grid; gap: .25em; }
+.layer-info li { color: var(--muted); padding-left: 1.3em; text-indent: -1.3em; }
+.layer-info li::before { content: "/ ";color: var(--accent); font-family: var(--mono); }
+.term { background: #08090c; color: #e7e8ec; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; font-family: var(--mono); font-size: clamp(12px, 1.45vmin, 18px); }
+.term-bar { display: flex; align-items: center; gap: 6px; padding: .6em 1em; border-bottom: 1px solid rgba(255,255,255,.08); color: #8b8d99; }
+.term-bar i { width: 10px; height: 10px; border-radius: 50%; background: #2a2b33; }
+.term-bar span { margin-left: .6em; }
+.term-body { padding: .8em 1em; display: grid; gap: .3em; min-height: calc(7 * 1.55em + 1.6em); }
+.term-row { display: grid; grid-template-columns: 1fr auto; gap: 1em; align-items: center; animation: slidein .25s ease-out both; }
+.term-row .who { color: #8b8d99; font-size: .88em; margin-left: .5em; }
+.term-row .v { font-weight: 600; padding: .05em .6em; border-radius: 6px; font-size: .9em; }
+.term-row .v.allow { color: #0c0d12; background: #e7e8ec; }
+.term-row .v.block { color: #0c0d12; background: #e85d3a; }
+.term-note { color: var(--muted); font-size: clamp(12px, 1.45vmin, 18px); margin: 0; }
+
+/* ---------- handoff ---------- */
+.chart-wrap { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: clamp(14px, 2.2vmin, 28px); }
+.chart-wrap svg { width: 100%; height: auto; display: block; overflow: visible; }
+.chart-wrap .axis { stroke: var(--line-strong); stroke-width: 1.5; }
+.chart-wrap .thresh { stroke: var(--fg); stroke-width: 1.5; stroke-dasharray: 6 6; opacity: .6; }
+.chart-wrap text { font-family: var(--mono); font-size: 15px; fill: var(--muted); }
+.chart-wrap .salad { fill: none; stroke: var(--fg); stroke-width: 4; stroke-linejoin: round; opacity: .55; }
+.chart-wrap .vol { fill: none; stroke: var(--accent); stroke-width: 5; stroke-linejoin: round; }
+.chart-wrap .vol-fill { fill: var(--accent); opacity: .14; }
+.chart-wrap .salad-fill { fill: var(--fg); opacity: .06; }
+.chart-wrap .ph { stroke: var(--accent); stroke-width: 2; }
+.chart-wrap .ph-dot { fill: var(--accent); }
+.chart-wrap .ev line { stroke: var(--line-strong); stroke-dasharray: 3 5; }
+.stage-row { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: 6px; margin-top: clamp(10px, 1.6vmin, 20px); }
+.stage { font-size: clamp(11px, 1.35vmin, 17px); font-weight: 600; text-align: center; padding: .55em .3em; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); transition: all .3s; line-height: 1.2; }
+.stage.on { color: var(--fg); border-color: var(--fg); }
+.stage.on.v { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.facts { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: clamp(10px, 1.6vmin, 20px); }
+.fact { border-top: 2px solid var(--line-strong); padding-top: .6em; }
+.fact b { display: block; font-family: var(--display); font-size: clamp(28px, 5vmin, 80px); letter-spacing: -.05em; line-height: 1; }
+.fact b small { font-size: .45em; letter-spacing: 0; color: var(--muted); margin-left: .1em; }
+.fact span { color: var(--muted); font-size: clamp(12px, 1.5vmin, 19px); display: block; margin-top: .4em; line-height: 1.35; }
+.fact.hot { border-color: var(--accent); }
+@media (max-width: 560px) { .stage-row { grid-template-columns: repeat(3, 1fr); } }
+
+/* ---------- ledger ---------- */
+.calc { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: clamp(16px, 2.6vmin, 34px); display: grid; gap: clamp(14px, 2.2vmin, 28px); }
+.ctrl { display: grid; gap: .5em; }
+.ctrl-top { display: flex; justify-content: space-between; align-items: baseline; gap: 1em; }
+.ctrl label, .ctrl .lbl { font-weight: 600; font-size: clamp(13px, 1.6vmin, 20px); }
+.ctrl output { font-family: var(--mono); color: var(--accent); font-weight: 600; font-size: clamp(13px, 1.6vmin, 20px); }
+input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 28px; background: transparent; margin: 0; }
+input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 6px; background: linear-gradient(90deg, var(--accent) var(--p, 50%), var(--line-strong) var(--p, 50%)); }
+input[type=range]::-moz-range-track { height: 6px; border-radius: 6px; background: linear-gradient(90deg, var(--accent) var(--p, 50%), var(--line-strong) var(--p, 50%)); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; border-radius: 50%; background: var(--fg); border: 4px solid var(--accent); margin-top: -8px; }
+input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--fg); border: 4px solid var(--accent); }
+input[type=range]:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 6px; }
+.bars { display: grid; gap: .7em; }
+.bar-row { display: grid; grid-template-columns: 7.5em 1fr 5.2em; align-items: center; gap: 1em; font-size: clamp(13px, 1.6vmin, 20px); }
+.bar-row .name { font-weight: 600; }
+.bar-row .amt { font-family: var(--mono); text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.bar { height: clamp(14px, 2.2vmin, 30px); background: var(--bg); border-radius: 8px; overflow: hidden; border: 1px solid var(--line); }
+.bar i { display: block; height: 100%; width: 0; border-radius: 7px; transition: width .35s cubic-bezier(.3,.7,.2,1); }
+.bar.held i { background: repeating-linear-gradient(135deg, var(--line-strong) 0 8px, transparent 8px 16px); border: 1.5px solid var(--fg); }
+.bar.charged i { background: var(--accent); }
+.bar.released i { background: var(--fg); opacity: .8; }
+.zero { display: grid; gap: .6em; }
+.zero h3 { margin: 0; font-family: var(--display); font-size: clamp(20px, 3vmin, 44px); letter-spacing: -.035em; }
+.zero h3 span { color: var(--accent); }
+.zero ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .4em; }
+.zero li { display: flex; gap: .7em; align-items: baseline; color: var(--muted); }
+.zero li::before { content: "$0"; font-family: var(--mono); font-weight: 600; color: var(--accent); font-size: .85em; flex: none; width: 2.4em; }
+.fine { color: var(--muted); font-size: clamp(12px, 1.4vmin, 17px); margin: 0; }
+
+/* ---------- honest ---------- */
+.limits { display: grid; gap: clamp(10px, 1.6vmin, 20px); }
+.limit { border: 1px solid var(--line); background: var(--surface); border-radius: 16px; padding: clamp(14px, 2.2vmin, 28px); display: grid; grid-template-columns: auto 1fr; gap: 0 1em; }
+.limit .n { font-family: var(--mono); color: var(--accent); font-weight: 600; font-size: clamp(13px, 1.6vmin, 20px); padding-top: .2em; }
+.limit h3 { margin: 0 0 .3em; font-family: var(--display); font-size: clamp(18px, 2.6vmin, 38px); letter-spacing: -.03em; line-height: 1.1; }
+.limit p { margin: 0; color: var(--muted); font-size: clamp(13px, 1.6vmin, 20px); grid-column: 2; }
+.signoff { display: grid; gap: clamp(14px, 2.4vmin, 32px); justify-items: start; }
+.signoff svg.big { width: clamp(72px, 13vmin, 200px); height: auto; filter: drop-shadow(0 20px 50px var(--glow)); }
+.signoff .tagline { font-family: var(--display); font-weight: 800; letter-spacing: -.045em; font-size: clamp(30px, 6vmin, 104px); line-height: .95; margin: 0; }
+.badge { display: inline-flex; gap: .7em; align-items: center; font-family: var(--mono); font-size: clamp(12px, 1.6vmin, 20px); border: 1px solid var(--accent); color: var(--accent); padding: .5em 1em; border-radius: 999px; }
+.badge i { width: .6em; height: .6em; border-radius: 50%; background: var(--accent); animation: pulse 1.6s infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 6px var(--glow); } }
+.sources { color: var(--muted); font-size: clamp(11px, 1.3vmin, 16px); font-family: var(--mono); margin: 0; max-width: 60ch; }
+
+/* ---------- reveal ---------- */
+.reveal { opacity: 0; transform: translateY(18px); transition: opacity .7s ease, transform .7s cubic-bezier(.2,.8,.2,1); }
+.reveal.in { opacity: 1; transform: none; }
+.capture .reveal { opacity: 1; transform: none; transition: none; }
+.capture *, .capture *::before, .capture *::after { transition-duration: 0s !important; }
+.capture mark { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+  .reveal { opacity: 1; transform: none; }
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="logo" viewBox="0 0 64 64">
+    <rect width="64" height="64" rx="14" fill="#13141b"/>
+    <circle cx="32" cy="16" r="6.5" fill="#d0614a"/>
+    <path d="M25 24 H39 L52 50 H12 Z" fill="#e85d3a"/>
+    <path d="M25 24 H39 L37 28 L34.5 25.5 L32 29 L29.5 25.5 L27 28 Z" fill="#f0704e"/>
+  </symbol>
+</svg>
+
+<header class="nav">
+  <div class="brand"><svg aria-hidden="true"><use href="#logo"/></svg>volcore</div>
+  <div class="nav-right">
+    <span class="alpha-tag">Alpha · Windows</span>
+    <div class="pill-group" role="group" aria-label="Theme">
+      <button data-theme-btn="system" aria-pressed="true" title="System">Auto</button>
+      <button data-theme-btn="light" aria-pressed="false" title="Light">☀</button>
+      <button data-theme-btn="dark" aria-pressed="false" title="Dark">☾</button>
+    </div>
+  </div>
+</header>
+
+<main>
+<!-- ================= HERO ================= -->
+<section class="panel" id="hero">
+  <div class="split">
+    <div class="hero-copy reveal">
+      <p class="kicker">Volcore · open compute marketplace</p>
+      <h1>Your GPU <mark>sleeps</mark> when you do.</h1>
+      <p class="lede">Volcore rents it out while you're not using it. Each job is <strong>signed</strong>, checked at <strong>five gates</strong>, and run in a <strong>sealed box</strong> that forgets everything when it ends.</p>
+      <div class="hero-actions">
+        <a class="btn" href="#gates"><span>Follow one job</span> <span class="arrow">↓</span></a>
+      </div>
+      <div class="stats">
+        <div class="stat"><b>$0.50</b><span>GPU rate per hour</span></div>
+        <div class="stat"><b>5</b><span>checks before launch</span></div>
+        <div class="stat"><b>0</b><span>Windows drives a job can see</span></div>
+      </div>
+    </div>
+    <div class="rig reveal" id="rig" data-state="idle">
+      <svg viewBox="0 0 560 330" role="img" aria-label="Illustrated graphics card">
+        <ellipse class="core" cx="280" cy="170" rx="210" ry="90"/>
+        <rect class="packet-in" x="268" y="8" width="24" height="24" rx="6"/>
+        <g class="zz"><text x="470" y="70" font-size="34">z</text><text x="490" y="52" font-size="26">z</text><text x="506" y="38" font-size="20">z</text></g>
+        <rect class="pcb" x="20" y="58" width="520" height="210" rx="20"/>
+        <rect class="shroud" x="36" y="72" width="488" height="182" rx="14"/>
+        <rect class="ledbar" x="52" y="58" width="456" height="6" rx="3"/>
+        <g class="fingers">
+          <rect x="140" y="268" width="14" height="22" rx="2"/><rect x="160" y="268" width="14" height="22" rx="2"/><rect x="180" y="268" width="14" height="22" rx="2"/><rect x="200" y="268" width="14" height="22" rx="2"/><rect x="220" y="268" width="14" height="22" rx="2"/><rect x="240" y="268" width="14" height="22" rx="2"/><rect x="260" y="268" width="14" height="22" rx="2"/><rect x="290" y="268" width="14" height="22" rx="2"/><rect x="310" y="268" width="14" height="22" rx="2"/><rect x="330" y="268" width="14" height="22" rx="2"/><rect x="350" y="268" width="14" height="22" rx="2"/><rect x="370" y="268" width="14" height="22" rx="2"/>
+        </g>
+        <g>
+          <circle class="fan-ring" cx="168" cy="163" r="74"/>
+          <g class="fan" id="fanA"></g>
+          <circle class="hub" cx="168" cy="163" r="16"/>
+          <circle class="fan-ring" cx="392" cy="163" r="74"/>
+          <g class="fan" id="fanB"></g>
+          <circle class="hub" cx="392" cy="163" r="16"/>
+        </g>
+      </svg>
+      <div class="status"><i></i><span id="rigStatus">Idle · owner asleep</span></div>
+      <div class="steps" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+    </div>
+  </div>
+  <div class="watermark"><svg aria-hidden="true"><use href="#logo"/></svg><b>volcore</b><span>Compute for the work ahead.</span></div>
+  <div class="pageno">00 / 05</div>
+</section>
+
+<!-- ================= GATES ================= -->
+<section class="panel" id="gates">
+  <div class="head reveal">
+    <p class="kicker">01 · The gates</p>
+    <h2>Five gates before anything runs.</h2>
+    <p class="lede">A job reaches the sandbox only after it passes every check, in order. Pick a job and send it through.</p>
+  </div>
+  <div class="chips reveal" id="scenarios" role="group" aria-label="Job to send">
+    <button class="chip" data-s="honest" aria-pressed="true"><span class="k">✓</span><span>Honest job</span></button>
+    <button class="chip" data-s="forged" aria-pressed="false"><span class="k">1</span><span>Forged signature</span></button>
+    <button class="chip" data-s="unpinned" aria-pressed="false"><span class="k">2</span><span>Unpinned image</span></button>
+    <button class="chip" data-s="big" aria-pressed="false"><span class="k">3</span><span>Too big for this PC</span></button>
+    <button class="chip" data-s="replay" aria-pressed="false"><span class="k">4</span><span>Replayed job</span></button>
+    <button class="chip" data-s="tamper" aria-pressed="false"><span class="k">5</span><span>Tampered VM</span></button>
+  </div>
+  <div class="track reveal" id="track">
+    <div class="rail" id="rail"><div class="rail-fill" id="railFill"></div></div>
+    <div class="gate" data-g="0"><div class="dot">1</div><h3>Signature</h3><p>Ed25519, checked against keys built into the app.</p></div>
+    <div class="gate" data-g="1"><div class="dot">2</div><h3>Manifest</h3><p>Strict allow-lists, digest-pinned image, offer under 10 min old.</p></div>
+    <div class="gate" data-g="2"><div class="dot">3</div><h3>Host limits</h3><p>Your CPU, RAM, GPU and network caps. Too big is declined, never squeezed.</p></div>
+    <div class="gate" data-g="3"><div class="dot">4</div><h3>Replay</h3><p>Each job id runs once. A copy of an old offer goes nowhere.</p></div>
+    <div class="gate" data-g="4"><div class="dot">5</div><h3>VM integrity</h3><p>SHA-256 of every security file must match this app build.</p></div>
+    <div class="gate vm" data-g="5"><div class="dot">▶</div><h3>Sandbox</h3><p>Launched with no shell in between. Command travels as a tar stream.</p></div>
+    <div class="packet" id="packet"></div>
+  </div>
+  <div class="console reveal" id="console" aria-live="polite"></div>
+  <div class="watermark"><svg aria-hidden="true"><use href="#logo"/></svg><b>volcore</b><span>Compute for the work ahead.</span></div>
+  <div class="pageno">01 / 05</div>
+</section>
+
+<!-- ================= CAGE ================= -->
+<section class="panel" id="cage">
+  <div class="head reveal">
+    <p class="kicker">02 · The sandbox</p>
+    <h2>A box, inside a box, inside your PC.</h2>
+  </div>
+  <div class="split">
+    <div class="layers reveal" id="layers">
+      <div class="layer l1" data-l="0"><div class="tag"><b>Your Windows PC</b><span>host</span></div>
+        <div class="layer l2" data-l="1"><div class="tag"><b>Volcore VM</b><span>WSL2 · Debian</span></div>
+          <div class="layer l3" data-l="2"><div class="tag"><b>Container</b><span>podman · crun</span></div>
+            <div class="layer l4" data-l="3"><div class="tag"><b>Scratch</b><span>RAM only</span></div>
+              <div class="ram-chip"><span>/work</span><span>/out</span><span>job.py</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="cage-side reveal">
+      <div class="layer-info" id="layerInfo" aria-live="polite"><h3></h3><ul></ul></div>
+      <div class="term">
+        <div class="term-bar"><i></i><i></i><i></i><span>egress probe · real targets from the e2e suite</span></div>
+        <div class="term-body" id="term"></div>
+      </div>
+      <p class="term-note">Network is off by default. Jobs granted egress get the public internet and nothing near you.</p>
+    </div>
+  </div>
+  <div class="watermark"><svg aria-hidden="true"><use href="#logo"/></svg><b>volcore</b><span>Compute for the work ahead.</span></div>
+  <div class="pageno">02 / 05</div>
+</section>
+
+<!-- ================= HANDOFF ================= -->
+<section class="panel" id="handoff">
+  <div class="head reveal">
+    <p class="kicker">03 · Salad backup · optional</p>
+    <h2>Already on Salad? Volcore cuts in cleanly.</h2>
+    <p class="lede">While no Volcore job is running, your own Salad app keeps the GPU earning. When a job arrives, Volcore closes Salad, waits for the GPU to clear, runs the job, then starts Salad again.</p>
+  </div>
+  <div class="split">
+    <div class="chart-wrap reveal">
+      <svg viewBox="0 0 1000 380" id="chart" role="img" aria-label="GPU memory over time during a Salad to Volcore handoff">
+        <defs><clipPath id="reveal"><rect id="clipRect" x="0" y="0" width="1000" height="380"/></clipPath></defs>
+        <text x="0" y="18">GPU memory</text>
+        <line class="axis" x1="0" y1="330" x2="1000" y2="330"/>
+        <line class="thresh" x1="0" y1="290" x2="1000" y2="290"/>
+        <text x="1000" y="282" text-anchor="end">1 GiB</text>
+        <g class="ev">
+          <line x1="250" y1="40" x2="250" y2="330"/>
+          <line x1="760" y1="40" x2="760" y2="330"/>
+        </g>
+        <g clip-path="url(#reveal)">
+          <path class="salad-fill" d="M0 330 L0 96 C60 88 120 104 180 92 C215 86 240 95 250 94 L270 94 C300 130 320 250 350 312 L350 330 Z"/>
+          <path class="salad" d="M0 96 C60 88 120 104 180 92 C215 86 240 95 250 94 L270 94 C300 130 320 250 350 312 L370 316"/>
+          <path class="vol-fill" d="M370 330 L370 316 C390 300 400 140 430 130 C520 118 600 138 700 124 C730 120 745 128 760 130 C775 200 785 300 800 316 L800 330 Z"/>
+          <path class="vol" d="M370 316 C390 300 400 140 430 130 C520 118 600 138 700 124 C730 120 745 128 760 130 C775 200 785 300 800 316"/>
+          <path class="salad" d="M800 316 L830 316 C860 280 880 120 910 98 C940 90 970 100 1000 94"/>
+        </g>
+        <g id="playhead"><line class="ph" x1="0" y1="34" x2="0" y2="330"/><circle class="ph-dot" cx="0" cy="34" r="6"/></g>
+        <text x="250" y="364" text-anchor="middle">offer</text>
+        <text x="370" y="364" text-anchor="middle">&lt;1 GiB</text>
+        <text x="760" y="364" text-anchor="middle">job ends</text>
+      </svg>
+      <div class="stage-row" id="stages">
+        <div class="stage">Salad earning</div>
+        <div class="stage">Job offer</div>
+        <div class="stage">Salad closed</div>
+        <div class="stage v">GPU under 1 GiB</div>
+        <div class="stage v">Volcore job</div>
+        <div class="stage">Salad back</div>
+      </div>
+    </div>
+    <div class="facts reveal">
+      <div class="fact hot"><b>90<small>s</small></b><span>to clear the GPU, or the job is declined. Safe, just less earned.</span></div>
+      <div class="fact"><b>13.7<small>s</small></b><span>to stop Salad in a live test on the dev PC.</span></div>
+      <div class="fact"><b>0.4<small>s</small></b><span>to start it again after the job.</span></div>
+      <div class="fact"><b>0</b><span>admin prompts. No Windows service is touched.</span></div>
+    </div>
+  </div>
+  <div class="watermark"><svg aria-hidden="true"><use href="#logo"/></svg><b>volcore</b><span>Compute for the work ahead.</span></div>
+  <div class="pageno">03 / 05</div>
+</section>
+
+<!-- ================= LEDGER ================= -->
+<section class="panel" id="ledger">
+  <div class="head reveal">
+    <p class="kicker">04 · Billing</p>
+    <h2>Pay for minutes used. The hold comes back.</h2>
+    <p class="lede">When a host accepts, the job's maximum cost is held from your credits. When it ends you pay the metered time, never more than the hold.</p>
+  </div>
+  <div class="split">
+    <div class="calc reveal">
+      <div class="ctrl">
+        <div class="ctrl-top"><span class="lbl">Hardware</span><output id="rateOut">$0.50/h</output></div>
+        <div class="chips" role="group" aria-label="Hardware">
+          <button class="chip" data-hw="gpu" aria-pressed="true">GPU</button>
+          <button class="chip" data-hw="cpu" aria-pressed="false">CPU</button>
+        </div>
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-top"><label for="limit">Time limit</label><output id="limitOut">4 h</output></div>
+        <input type="range" id="limit" min="0.5" max="8" step="0.5" value="4">
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-top"><label for="run">Actual runtime</label><output id="runOut">1 h 30 m</output></div>
+        <input type="range" id="run" min="0" max="100" step="0.5" value="37.5">
+      </div>
+      <div class="bars">
+        <div class="bar-row"><span class="name">Held</span><div class="bar held"><i id="barHeld"></i></div><span class="amt" id="amtHeld">$2.00</span></div>
+        <div class="bar-row"><span class="name">Charged</span><div class="bar charged"><i id="barCharged"></i></div><span class="amt" id="amtCharged">$0.75</span></div>
+        <div class="bar-row"><span class="name">Released</span><div class="bar released"><i id="barReleased"></i></div><span class="amt" id="amtReleased">$1.25</span></div>
+      </div>
+    </div>
+    <div class="zero reveal">
+      <h3>You're charged <span>$0</span> when</h3>
+      <ul>
+        <li>the host declines, or lets the offer expire</li>
+        <li>the host never reports a result</li>
+        <li>the host gets quarantined</li>
+        <li>you cancel before the job starts</li>
+      </ul>
+      <p class="fine">Rates on the server today: GPU $0.50/h, CPU $0.10/h. During alpha, credits are granted by an operator. Cancelling a running job charges the time it used.</p>
+    </div>
+  </div>
+  <div class="watermark"><svg aria-hidden="true"><use href="#logo"/></svg><b>volcore</b><span>Compute for the work ahead.</span></div>
+  <div class="pageno">04 / 05</div>
+</section>
+
+<!-- ================= HONEST ================= -->
+<section class="panel" id="honest">
+  <div class="split">
+    <div class="head reveal" style="gap: clamp(14px, 2.6vmin, 34px)">
+      <p class="kicker">05 · Fine print, up front</p>
+      <h2>What we won't pretend.</h2>
+      <div class="limits">
+        <div class="limit"><span class="n">01</span><h3>Community hosts can see a running job.</h3><p>The PC's owner controls the hypervisor. Volcore makes snooping hard and catches casual attempts. Don't send credentials or private data to community hosts. Use verified hosts for sensitive work.</p></div>
+        <div class="limit"><span class="n">02</span><h3>Payouts are built, not live yet.</h3><p>Stripe transfers are tested against a fake Stripe. They haven't run against a real account.</p></div>
+        <div class="limit"><span class="n">03</span><h3>Credits come from an operator.</h3><p>Card top-ups aren't built yet.</p></div>
+      </div>
+    </div>
+    <div class="signoff reveal">
+      <svg class="big" viewBox="0 0 64 64" aria-hidden="true"><use href="#logo"/></svg>
+      <span class="badge"><i></i><span>Now in alpha · Windows</span></span>
+      <p class="tagline">Compute for the work ahead.</p>
+      <p class="sources">Figures from Volcore's security model, server code and end-to-end sandbox tests, November 2026.</p>
+    </div>
+  </div>
+  <div class="watermark"><svg aria-hidden="true"><use href="#logo"/></svg><b>volcore</b><span>Compute for the work ahead.</span></div>
+  <div class="pageno">05 / 05</div>
+</section>
+</main>
+
+<script>
+(function () {
+  var Q = new URLSearchParams(location.search);
+  var CAPTURE = Q.has('capture');
+  var REDUCED = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var STATIC = CAPTURE || REDUCED;
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } }
+
+
+  var D = {
+    en: {
+      rig: { idle: 'Idle · owner asleep', offer: 'Signed offer received', running: 'Job running in sandbox', done: 'Done · scratch wiped' },
+      pass: [
+        'signature ok · Ed25519 over volcore-job-v1',
+        'manifest ok · image pinned @sha256 · offer 41 s old',
+        'fits host limits · 1 GPU · 8 GB of 16 GB RAM allowed',
+        'job id never seen here · recorded',
+        'VM integrity ok · every hash matches this build'
+      ],
+      fail: {
+        forged: 'signature matches no built-in key · declined',
+        unpinned: 'image "pytorch:latest" has no @sha256 digest · declined',
+        big: 'asks for 32 GB RAM, owner allows 16 GB · declined, not squeezed',
+        replay: 'job id already ran on this machine · declined',
+        tamper: 'VM file hash differs from the app build · blocked, host quarantined for review'
+      },
+      launch: 'all five gates passed · launching in the Volcore VM, no shell',
+      incoming: 'offer arrived over WSS · ',
+      layers: [
+        { t: 'Your Windows PC', i: ['Your files, programs and LAN stay out of reach', 'The job can only use what you shared', 'Nothing needs admin rights'] },
+        { t: 'Volcore VM · WSL2', i: ['No Windows drives mounted', 'Interop off: a job cannot launch .exe files', 'Hashes checked before every job', 'Opening a shell in it stops jobs and reports tampering'] },
+        { t: 'Podman container', i: ['All capabilities dropped, no new privileges', 'Read-only root filesystem', 'Container root is an unprivileged user', 'Memory, CPU, PID and wall-clock limits'] },
+        { t: 'RAM scratch · /work + /out', i: ['Renter files never touch your disk', 'Wiped the moment the job ends', 'Output: plain files only, 50 files, 2 MiB max'] }
+      ],
+      probes: [
+        ['1.1.1.1:443', 'public internet', 'allow'],
+        ['host-pc:445', 'your PC (SMB)', 'block'],
+        ['192.168.0.1:80', 'your router', 'block'],
+        ['10.213.0.1:22', 'private range', 'block'],
+        ['169.254.169.254:80', 'cloud metadata', 'block'],
+        ['aspmx.l.google.com:25', 'SMTP', 'block'],
+        ['smtp.gmail.com:587', 'SMTP', 'block']
+      ],
+      allow: 'ALLOW', block: 'BLOCKED'
+    }
+  };
+
+  var lang = 'en';
+
+  /* ---------------- theme ---------------- */
+  function setTheme(t) {
+    var root = document.documentElement;
+    if (t === 'system') { root.removeAttribute('data-theme'); store('vc-theme', null); }
+    else { root.setAttribute('data-theme', t); store('vc-theme', t); }
+    $$('[data-theme-btn]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.themeBtn === t)); });
+  }
+  $$('[data-theme-btn]').forEach(function (b) { b.addEventListener('click', function () { setTheme(b.dataset.themeBtn); }); });
+  setTheme(document.documentElement.getAttribute('data-theme') || 'system');
+
+  /* ---------------- reveal ---------------- */
+  var io = new IntersectionObserver(function (es) {
+    es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
+  }, { threshold: 0.12 });
+  $$('.reveal').forEach(function (el) { if (STATIC) el.classList.add('in'); else io.observe(el); });
+  function onView(el, fn, th) {
+    var o = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { o.disconnect(); fn(); } }); }, { threshold: th || 0.35 });
+    o.observe(el);
+  }
+
+  /* ---------------- hero rig ---------------- */
+  var NS = 'http://www.w3.org/2000/svg';
+  ['fanA', 'fanB'].forEach(function (id) {
+    var g = document.getElementById(id), cx = id === 'fanA' ? 168 : 392, cy = 163;
+    for (var i = 0; i < 9; i++) {
+      var p = document.createElementNS(NS, 'path');
+      p.setAttribute('class', 'blade');
+      p.setAttribute('d', 'M' + cx + ' ' + cy + ' q 22 -30 6 -64 q -26 18 -6 64 z');
+      p.setAttribute('transform', 'rotate(' + (i * 40) + ' ' + cx + ' ' + cy + ')');
+      g.appendChild(p);
+    }
+    g.style.setProperty('--spin', '7s');
+  });
+  var rig = $('#rig'), rigOrder = ['idle', 'offer', 'running', 'done'], rigI = 0;
+  function setRig(s) {
+    rig.dataset.state = s;
+    $('#rigStatus').textContent = D[lang].rig[s];
+    var spin = s === 'running' ? '0.55s' : s === 'offer' ? '2.4s' : s === 'done' ? '3.2s' : '7s';
+    $$('.fan', rig).forEach(function (f) { f.style.setProperty('--spin', spin); });
+    $$('.steps span', rig).forEach(function (sp, i) { sp.classList.toggle('on', i <= rigOrder.indexOf(s)); });
+  }
+  if (STATIC) setRig('running');
+  else {
+    setRig('idle');
+    var dwell = { idle: 2600, offer: 1700, running: 3600, done: 1700 };
+    (function loop() { setTimeout(function () { rigI = (rigI + 1) % 4; setRig(rigOrder[rigI]); loop(); }, dwell[rigOrder[rigI]]); })();
+  }
+
+  /* ---------------- gates ---------------- */
+  var track = $('#track'), packet = $('#packet'), rail = $('#rail'), railFill = $('#railFill'), con = $('#console');
+  var gates = $$('.gate', track), dots = gates.map(function (g) { return $('.dot', g); });
+  var FAIL_AT = { honest: -1, forged: 0, unpinned: 1, big: 2, replay: 3, tamper: 4 };
+  var scenario = 'honest', runId = 0, vertical = false, lastPos = -1;
+  function centers() {
+    var tr = track.getBoundingClientRect();
+    return dots.map(function (d) { var r = d.getBoundingClientRect(); return { x: r.left - tr.left + r.width / 2, y: r.top - tr.top + r.height / 2 }; });
+  }
+  function layoutRail() {
+    var c = centers(); vertical = Math.abs(c[5].y - c[0].y) > Math.abs(c[5].x - c[0].x);
+    rail.classList.toggle('vertical', vertical);
+    if (vertical) { rail.style.cssText = 'left:' + (c[0].x - 1.5) + 'px;top:' + c[0].y + 'px;height:' + (c[5].y - c[0].y) + 'px;width:3px'; }
+    else { rail.style.cssText = 'left:' + c[0].x + 'px;top:' + (c[0].y - 1.5) + 'px;width:' + (c[5].x - c[0].x) + 'px;height:3px'; }
+    if (lastPos >= -1) placePacket(lastPos, true);
+  }
+  function placePacket(i, instant) {
+    lastPos = i;
+    var c = centers(), w = packet.offsetWidth, x, y;
+    if (i < 0) { x = vertical ? c[0].x : c[0].x - 70; y = vertical ? c[0].y - 60 : c[0].y; }
+    else { x = c[i].x; y = c[i].y; }
+    if (instant) packet.style.transition = 'none';
+    packet.style.transform = 'translate(' + (x - w / 2) + 'px,' + (y - w / 2) + 'px) rotate(45deg)';
+    if (instant) { packet.offsetWidth; packet.style.transition = ''; }
+    var frac = i <= 0 ? 0 : i / 5;
+    railFill.style.transform = vertical ? 'scaleY(' + frac + ')' : 'scaleX(' + frac + ')';
+  }
+  function stamp(n) { var s = 0.18 * n; return '+' + s.toFixed(2) + 's'; }
+  function log(cls, text, n) {
+    var row = document.createElement('div');
+    row.innerHTML = '<span class="t">' + stamp(n) + '</span><span class="' + cls + '"></span>';
+    row.lastChild.textContent = text;
+    con.appendChild(row);
+    while (con.children.length > 7) con.removeChild(con.firstChild);
+  }
+  function reset() {
+    gates.forEach(function (g) { g.classList.remove('pass', 'fail', 'check', 'live'); });
+    packet.classList.remove('dead'); con.innerHTML = '';
+  }
+  async function run(s, instant) {
+    var my = ++runId; scenario = s; reset();
+    $$('#scenarios .chip').forEach(function (c) { c.setAttribute('aria-pressed', String(c.dataset.s === s)); });
+    var L = D[lang], failAt = FAIL_AT[s], id = s === 'replay' ? 'job_7f3a…c21' : 'job_' + Math.random().toString(16).slice(2, 6) + '…' + Math.random().toString(16).slice(2, 5);
+    packet.style.opacity = 1; placePacket(-1, true);
+    log('t', L.incoming + id, 0);
+    if (!instant) await sleep(450);
+    for (var i = 0; i < 5; i++) {
+      if (my !== runId) return;
+      placePacket(i, instant); gates[i].classList.add('check');
+      if (!instant) await sleep(620);
+      if (my !== runId) return;
+      gates[i].classList.remove('check');
+      if (i === failAt) {
+        gates[i].classList.add('fail'); packet.classList.add('dead');
+        log('bad', L.fail[s], i + 1);
+        return;
+      }
+      gates[i].classList.add('pass'); log('ok', L.pass[i], i + 1);
+    }
+    placePacket(5, instant); if (!instant) await sleep(450);
+    if (my !== runId) return;
+    gates[5].classList.add('live'); log('go', L.launch, 6);
+  }
+  $$('#scenarios .chip').forEach(function (c) { c.addEventListener('click', function () { run(c.dataset.s, false); }); });
+  window.addEventListener('resize', function () { layoutRail(); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(layoutRail);
+  layoutRail();
+  if (STATIC) run('honest', true);
+  else { packet.style.opacity = 0; onView($('#gates'), function () { run('honest', false); }); }
+
+  /* ---------------- cage ---------------- */
+  var layers = $$('.layer'), active = 2, userHover = false;
+  function showLayer(i) {
+    active = i;
+    layers.forEach(function (l) { l.classList.toggle('on', +l.dataset.l === i); });
+    var L = D[lang].layers[i], info = $('#layerInfo');
+    $('h3', info).textContent = L.t;
+    $('ul', info).innerHTML = '';
+    L.i.forEach(function (t) { var li = document.createElement('li'); li.textContent = t; $('ul', info).appendChild(li); });
+  }
+  layers.forEach(function (l) {
+    l.addEventListener('mouseover', function (e) { e.stopPropagation(); userHover = true; showLayer(+l.dataset.l); });
+    l.addEventListener('click', function (e) { e.stopPropagation(); userHover = true; showLayer(+l.dataset.l); });
+  });
+  $('#layers').addEventListener('mouseleave', function () { userHover = false; });
+  showLayer(2);
+  if (!STATIC) setInterval(function () { if (!userHover) showLayer((active + 1) % 4); }, 3200);
+
+  var term = $('#term'), probeI = 0;
+  function probeRow(p) {
+    var L = D[lang], row = document.createElement('div');
+    row.className = 'term-row';
+    row.innerHTML = '<span><span class="a"></span><span class="who"></span></span><span class="v ' + p[2] + '"></span>';
+    $('.a', row).textContent = 'connect ' + p[0];
+    $('.who', row).textContent = '· ' + p[1];
+    $('.v', row).textContent = p[2] === 'allow' ? L.allow : L.block;
+    term.appendChild(row);
+  }
+  function fillTerm() { term.innerHTML = ''; D[lang].probes.forEach(probeRow); }
+  if (STATIC) fillTerm();
+  else onView($('#cage'), function () {
+    (function tick() {
+      var P = D[lang].probes;
+      if (probeI === 0) term.innerHTML = '';
+      probeRow(P[probeI]);
+      probeI = (probeI + 1) % P.length;
+      setTimeout(tick, probeI === 0 ? 3200 : 520);
+    })();
+  }, 0.25);
+
+  /* ---------------- handoff ---------------- */
+  var clip = $('#clipRect'), ph = $('#playhead'), stages = $$('#stages .stage');
+  var BOUNDS = [0, 250, 290, 350, 400, 790, 1000];
+  function drawHandoff(x) {
+    clip.setAttribute('width', x);
+    ph.setAttribute('transform', 'translate(' + x + ',0)');
+    stages.forEach(function (s, i) { s.classList.toggle('on', x >= BOUNDS[i] && x < BOUNDS[i + 1] + (i === 5 ? 1 : 0)); });
+  }
+  if (STATIC) { drawHandoff(1000); ph.style.display = 'none'; stages.forEach(function (s) { s.classList.add('on'); }); }
+  else {
+    drawHandoff(0);
+    onView($('#handoff'), function () {
+      var t0 = performance.now(), D_MS = 9000, HOLD = 1800;
+      (function frame(now) {
+        var t = (now - t0) % (D_MS + HOLD), x = Math.min(1000, (t / D_MS) * 1000);
+        drawHandoff(x);
+        requestAnimationFrame(frame);
+      })(t0);
+    }, 0.3);
+  }
+
+  /* ---------------- ledger ---------------- */
+  var RATE = { gpu: 0.50, cpu: 0.10 }, hw = 'gpu';
+  var limitEl = $('#limit'), runEl = $('#run');
+  function money(v) { return '$' + (Math.floor(v * 100 + 1e-9) / 100).toFixed(2); }
+  function hm(h) { var m = Math.round(h * 60), H = Math.floor(m / 60), M = m % 60; return (H ? H + ' h' : '') + (H && M ? ' ' : '') + (M || !H ? M + ' m' : ''); }
+  function calc() {
+    var rate = RATE[hw], limit = +limitEl.value, run = limit * (+runEl.value / 100);
+    var held = limit * rate, charged = Math.min(held, run * rate), released = held - charged;
+    $('#rateOut').textContent = money(rate) + '/h';
+    $('#limitOut').textContent = hm(limit);
+    $('#runOut').textContent = hm(run);
+    $('#amtHeld').textContent = money(held);
+    $('#amtCharged').textContent = money(charged);
+    $('#amtReleased').textContent = money(held - Math.floor(charged * 100 + 1e-9) / 100);
+    $('#barHeld').style.width = '100%';
+    $('#barCharged').style.width = (held ? charged / held * 100 : 0) + '%';
+    $('#barReleased').style.width = (held ? released / held * 100 : 0) + '%';
+    limitEl.style.setProperty('--p', ((limit - 0.5) / 7.5 * 100) + '%');
+    runEl.style.setProperty('--p', runEl.value + '%');
+  }
+  limitEl.addEventListener('input', calc); runEl.addEventListener('input', calc);
+  $$('[data-hw]').forEach(function (b) { b.addEventListener('click', function () {
+    hw = b.dataset.hw; $$('[data-hw]').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); }); calc();
+  }); });
+  calc();
+
+})();
+</script>
+</body>
+</html>
