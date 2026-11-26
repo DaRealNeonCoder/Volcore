@@ -5,6 +5,9 @@ import { hashToken, rateLimit, requireInternalKey } from './auth.js';
 const MINUTE = 60_000;
 const LEASE = 15 * MINUTE;
 const MAX_RUN = 60 * MINUTE;
+// An assignment marked like this may be completed by a local model. Other workers can still claim it.
+const LOCAL_MARK = /^\[local\]\s+/;
+const LOCAL_WORKER = 'llama.cpp';
 // Independent first passes followed by a synthesis using the accepted evidence.
 const DEFAULT_STAGES = [
   ['Find relevant prior work and cite the sources that apply to this goal.',
@@ -30,7 +33,13 @@ function taskSpec(body) {
       stages.some(s => !Array.isArray(s) || !s.length) || stages.flat().length > 32) {
     throw new RequestError(400, 'Use 1–32 assignments, grouped into nonempty stages.');
   }
-  const items = stages.flatMap((s, stage) => s.map(text => ({ stage: stage + 1, brief: field(text, 1200, 'an assignment') })));
+  const usesDefaults = stages === DEFAULT_STAGES;
+  const items = stages.flatMap((group, stage) => group.map((text, index) => {
+    if (typeof text !== 'string') throw new RequestError(400, 'Each assignment must be text.');
+    // Default research tasks let local models take everything after the first independent pass.
+    const local = LOCAL_MARK.test(text) || (usesDefaults && !body.repo && (stage > 0 || index > 0));
+    return { stage: stage + 1, brief: field(text.replace(LOCAL_MARK, ''), 1200, 'an assignment'), local };
+  }));
   const repo = body.repo || null;
   const revision = body.revision || null;
   if ((repo || revision) && !(typeof repo === 'string' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(repo)
@@ -83,9 +92,9 @@ export function swarmRouter(store, internalKey, now = Date.now) {
   router.get(['/owner', '/owner/:taskId'], handle(req => {
     const task = req.params.taskId ? one('SELECT * FROM swarm_tasks WHERE id=?', req.params.taskId) : latest();
     if (req.params.taskId && !task) throw new RequestError(404, 'Task not found.');
-    const items = task ? all(`SELECT i.id,i.stage,i.brief,i.state,i.feedback,a.id attemptId,a.report,a.evidence
+    const items = task ? all(`SELECT i.id,i.stage,i.brief,i.state,i.feedback,i.local_ok localOk,a.id attemptId,a.report,a.evidence
       FROM swarm_items i LEFT JOIN swarm_attempts a ON a.item_id=i.id AND a.state IN ('review','accepted')
-      WHERE i.task_id=? ORDER BY i.position`, task.id) : [];
+      WHERE i.task_id=? ORDER BY i.position`, task.id).map(item => ({ ...item, localOk: item.localOk === 1 })) : [];
     const previous = task && one('SELECT id FROM swarm_tasks WHERE rowid < (SELECT rowid FROM swarm_tasks WHERE id=?) ORDER BY rowid DESC LIMIT 1', task.id);
     const next = task && one('SELECT id FROM swarm_tasks WHERE rowid > (SELECT rowid FROM swarm_tasks WHERE id=?) ORDER BY rowid LIMIT 1', task.id);
     return { task: task ?? null, items, previousTaskId: previous?.id ?? null, nextTaskId: next?.id ?? null };
@@ -95,8 +104,16 @@ export function swarmRouter(store, internalKey, now = Date.now) {
     if (one("SELECT id FROM swarm_tasks WHERE state='active'")) throw new RequestError(409, 'Finish or stop the current task first.');
     const id = randomUUID();
     run("INSERT INTO swarm_tasks VALUES (?,?,?,?,?,'active',?)", id, spec.title, spec.brief, spec.repo, spec.revision, time);
-    spec.items.forEach((item, pos) => run("INSERT INTO swarm_items VALUES (?,?,?,?,?,'queued',NULL)", randomUUID(), id, pos, item.stage, item.brief));
+    spec.items.forEach((item, pos) => run("INSERT INTO swarm_items(id,task_id,position,stage,brief,state,local_ok) VALUES (?,?,?,?,?,'queued',?)", randomUUID(), id, pos, item.stage, item.brief, Number(item.local)));
     return { id };
+  }));
+  router.post('/owner/local', handle(req => {
+    const id = field(req.body?.itemId, 64, 'an assignment ID');
+    if (typeof req.body.allowed !== 'boolean') throw new RequestError(400, 'Select a worker type.');
+    const { changes } = run(`UPDATE swarm_items SET local_ok=? WHERE id=? AND state='queued'
+      AND task_id IN (SELECT id FROM swarm_tasks WHERE state='active')`, Number(req.body.allowed), id);
+    if (!changes) throw new RequestError(409, 'Only queued assignments can change worker type.');
+    return { updated: true };
   }));
   router.post('/owner/stop', handle(req => {
     const taskId = field(req.body?.taskId, 64, 'a task ID');
@@ -146,6 +163,8 @@ export function swarmRouter(store, internalKey, now = Date.now) {
   }
   router.post('/work/claim', handle((req, time) => {
     const id = field(req.body?.taskId, 64, 'the task ID from /status');
+    const local = req.body.worker === LOCAL_WORKER;
+    if (req.body.worker !== undefined && !local) throw new RequestError(400, 'Unknown worker type.');
     const task = one("SELECT * FROM swarm_tasks WHERE id=? AND state='active'", id);
     if (!task) throw new RequestError(409, 'This task is no longer active.');
     const existing = attempt(req);
@@ -154,8 +173,8 @@ export function swarmRouter(store, internalKey, now = Date.now) {
       if (item.task_id !== id || existing.state !== 'working') throw new RequestError(409, 'This assignment token has already been used.');
       return assignment(existing, item, task);
     }
-    const item = one(`SELECT * FROM swarm_items WHERE task_id=? AND state='queued' AND stage=
-      (SELECT min(stage) FROM swarm_items WHERE task_id=? AND state!='accepted') ORDER BY position LIMIT 1`, id, id);
+    const item = one(`SELECT * FROM swarm_items WHERE task_id=? AND state='queued' AND (local_ok=1 OR ?=0) AND stage=
+      (SELECT min(stage) FROM swarm_items WHERE task_id=? AND state!='accepted') ORDER BY position LIMIT 1`, id, Number(local), id);
     if (!item) return { assignment: null, reason: 'No assignment is available in the current stage.' };
     const attemptId = randomUUID();
     run("INSERT INTO swarm_attempts(id,item_id,token_hash,state,started_at,expires_at) VALUES(?,?,?,'working',?,?)",

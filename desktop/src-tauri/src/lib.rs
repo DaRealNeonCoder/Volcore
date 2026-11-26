@@ -1,5 +1,6 @@
 mod hardware;
 mod metrics;
+mod local_ai;
 mod salad;
 
 use serde::Serialize;
@@ -487,6 +488,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_store::Builder::default().build())
         .manage(JobManager::new())
+        .manage(Arc::new(local_ai::Worker::default()))
         .setup(|app| {
             app.manage(Arc::new(metrics::Sampler::new()));
             let handle = app.handle().clone();
@@ -506,6 +508,13 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            local_ai::local_ai_inventory,
+            local_ai::local_ai_start,
+            local_ai::local_ai_stop,
+            local_ai::local_ai_status,
+            local_ai::local_ai_remove,
+            local_ai::local_ai_hub_lookup,
+            local_ai::local_ai_inspect,
             native_status,
             detect_hardware,
             reverify_hardware,
@@ -531,6 +540,7 @@ pub fn run() {
         .run(|app_handle, event| {
             // Quitting Volcore closes the Salad app and engine it started or took over.
             if let tauri::RunEvent::Exit = event {
+                if let Some(worker) = app_handle.try_state::<Arc<local_ai::Worker>>() { worker.stop(); }
                 if let Some(manager) = app_handle.try_state::<Arc<SaladManager>>() {
                     manager.shutdown();
                 }

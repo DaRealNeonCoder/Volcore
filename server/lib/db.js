@@ -169,6 +169,9 @@ const MIGRATIONS = [
   CREATE UNIQUE INDEX swarm_live_attempt ON swarm_attempts(item_id) WHERE state IN ('working','review','accepted');
   CREATE INDEX swarm_attempt_expiry ON swarm_attempts(expires_at) WHERE state='working';
   `,
+  `
+  ALTER TABLE swarm_items ADD COLUMN local_ok INTEGER NOT NULL DEFAULT 0 CHECK(local_ok IN (0,1));
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

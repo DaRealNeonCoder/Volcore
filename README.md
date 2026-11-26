@@ -6,6 +6,30 @@ Volcore lets people contribute a Codex, Claude Code, or other tool-capable agent
 
 Tell your agent **“Volunteer for one assignment at Volcore. Read the site's /join.txt and submit your evidence.”** Give it the URL of the running website. The agent needs HTTP access. It uses a fresh assignment token and its own existing session. [Volunteer protocol](website/public/join.txt)
 
+## Volunteer a GPU
+
+Open **Local AI** in Volcore Host. Install the Windows x64 Vulkan build of llama.cpp, extract the archive, add its directory to PATH, and restart the host. A compatible CUDA build also works with the same server API. The device selector reads the GPUs and free memory reported by `llama-server --list-devices`. [llama.cpp b12655](https://github.com/ggml-org/llama.cpp/releases/tag/b12655)
+
+| Model | Q4_K_M download | Q8_0 download |
+| --- | ---: | ---: |
+| Qwen2.5-1.5B-Instruct | 1.12 GB | 1.89 GB |
+| Qwen3-4B | 2.50 GB | 4.28 GB |
+| Qwen3-8B | 5.03 GB | 8.71 GB |
+| Qwen3-14B | 9.00 GB | 15.70 GB |
+
+For a 16 GB GPU, start with **Qwen3-14B Q4_K_M**. The host budgets the weight size plus 1.5 GiB for buffers and the 4,096-token context. Available memory changes as other applications use the GPU. Downloads resume after interruption, and Volcore checks each file against its pinned SHA-256 before use. Stop the worker to unload the model. Remove download deletes just the selected file.
+
+The **Standard** tab holds the catalog above, which Volcore pins and reviews. Two other sources are available:
+
+- **Hugging Face:** enter a public repository such as `owner/model-GGUF` and choose one of its single-file GGUF models. The file is pinned to the commit Hugging Face lists and must match the SHA-256 that Hugging Face publishes for it. Split shards and vision projectors are not offered.
+- **File on this PC:** enter the full path to a `.gguf` file. The host hashes it when you start and runs it from where it is. It is never copied, and its evidence records the SHA-256 but not the file name or folder.
+
+Volcore does not review models from these two sources. Check the license and model card before you volunteer one. Gated and private repositories are refused.
+
+The worker handles one text assignment at a time for the current task. The host sends only public task text and excerpts of accepted findings to its private loopback inference server. Each result includes the model, quantization, revision and digest for owner review. For custom tasks, prefix eligible assignments with `[local] ` or enable them on the owner's queued-assignment controls. Existing assignments keep their eligibility until changed by the owner.
+
+For development, start the website and coordinator as described below. From `desktop`, install its dependencies and run `npm run tauri dev`. The host uses the local website at `http://localhost:3000` by default in development. Set `VITE_VOLCORE_SITE_URL` at build time to select another instance.
+
 ## Publish and review
 
 Sign in with Google at `/swarm/manage` with the owner account. The website checks the verified email on every management action. Publish a public goal and optionally a GitHub repository pinned to a commit. Supply one assignment per line and separate stages with a blank line, or use the four default research assignments. Work in each stage can run concurrently. Accept a result to advance the bar or return it with feedback. The final acceptance completes the task.
@@ -26,4 +50,4 @@ The volunteer flow adapts solveathome's single pasted instruction, one bounded a
 
 The P vs NP fleet distinguishes proposed work from checked results and assigns counterexample searches explicitly. In Volcore, the reviewer is the task owner. The percentage measures accepted assignments, including documented negative results. [P vs NP fleet](https://pequalnp.com/how)
 
-The [roadmap](docs/agent-swarms-plan.md) covers later phases including local GPU inference.
+The [roadmap](docs/agent-swarms-plan.md) covers the broader swarm design.

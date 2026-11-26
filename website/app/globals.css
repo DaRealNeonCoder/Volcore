@@ -53,15 +53,18 @@ body {
   background: var(--volcano-bright);
 }
 
-a {
-  color: inherit;
-  text-decoration: none;
-}
+/* Unlayered rules beat Tailwind utilities, so keep these resets in the base layer. */
+@layer base {
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
 
-button,
-input,
-select {
-  font: inherit;
+  button,
+  input,
+  select {
+    font: inherit;
+  }
 }
 
 ::selection {

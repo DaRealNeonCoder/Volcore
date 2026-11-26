@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { LocalAI } from "./LocalAI";
 import {
   Activity,
   AlertTriangle,
@@ -70,6 +72,7 @@ const initialPreferences: PersistedPreferences = {
 
 const navItems: Array<{ id: Page; label: string; icon: typeof LayoutDashboard }> = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
+  { id: "local-ai", label: "Local AI", icon: Sparkles },
   { id: "resources", label: "Resources", icon: SlidersHorizontal },
   { id: "jobs", label: "Jobs", icon: Zap },
   { id: "earnings", label: "Earnings", icon: Wallet },
@@ -275,6 +278,9 @@ function App() {
 
     if (next === "working" && realHardware) {
       try {
+        if (isTauri() && (await invoke<{ active: boolean }>("local_ai_status")).active) {
+          throw new Error("Stop local AI before starting marketplace sharing.");
+        }
         await initializeProvider(realHardware, toProviderResources(resources));
         setServerConnected(true);
         applySaladBackup(true);
@@ -332,6 +338,7 @@ function App() {
       <Sidebar page={page} setPage={setPage} state={preferences.sharingState} accountName={preferences.accountName} serverConnected={serverConnected} runningCount={runningCount} />
       <main className="main-panel">
         <div className="page-content">
+          {page === "local-ai" && <LocalAI sharing={serverConnected || preferences.sharingState === "working"} />}
           {page === "overview" && <Overview metrics={metrics} jobs={jobs} state={preferences.sharingState} onStateChange={setSharingState} onNavigate={setPage} onSelectJob={setSelectedJob} hardware={hardware} earnings={earnings} />}
           {page === "resources" && <Resources resources={preferences.resources} hardware={hardware} metrics={metrics} onSave={saveResources} />}
           {page === "jobs" && <Jobs jobs={jobs} onSelectJob={setSelectedJob} />}

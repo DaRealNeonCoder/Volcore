@@ -34,6 +34,42 @@ async function start(file = ':memory:', clock = Date.now) {
   };
 }
 
+test('local AI claims only eligible text work in the current stage', async t => {
+  const service = await start();
+  t.after(service.close);
+  const call = service.request;
+  const { id } = await call('owner/create', key, {
+    ...spec, stages: [['Check the repository', '[local] Compute the sum'], ['[local] Compare the findings']],
+  });
+  const localToken = token();
+  const { assignment } = await call('work/claim', localToken, { taskId: id, worker: 'llama.cpp' });
+  assert.equal(assignment.brief, 'Compute the sum');
+  const pending = await call('work/claim', token(), { taskId: id, worker: 'llama.cpp' });
+  assert.equal(pending.assignment, null);
+  const owner = await call('owner', key);
+  assert.deepEqual(owner.items.map(item => item.localOk), [false, true, true]);
+  assert.deepEqual(owner.items.map(item => item.brief), ['Check the repository', 'Compute the sum', 'Compare the findings']);
+  assert.equal((await call('owner/local', token(), { itemId: owner.items[0].id, allowed: true })).status, 401);
+  assert.equal((await call('owner/local', key, { itemId: owner.items[1].id, allowed: false })).status, 409);
+  assert.equal((await call('owner/local', key, { itemId: owner.items[0].id, allowed: true })).updated, true);
+  const legacy = await call('work/claim', token(), { taskId: id });
+  assert.equal(legacy.assignment.brief, 'Check the repository');
+});
+
+test('assignment markers are validated before a task is published', async t => {
+  const service = await start();
+  t.after(service.close);
+  const call = service.request;
+  assert.equal((await call('owner/create', key, { ...spec, stages: [['[local]   ']] })).status, 400);
+  assert.equal((await call('owner/create', key, { ...spec, stages: [[42]] })).status, 400);
+  assert.equal((await call('status')).task, null);
+  const { id } = await call('owner/create', key, { ...spec, stages: [['[local]Keep this text as written']] });
+  const [item] = (await call('owner', key)).items;
+  assert.equal(item.brief, '[local]Keep this text as written');
+  assert.equal(item.localOk, false);
+  assert.ok(id);
+});
+
 test('only the owner publishes and reviews, racing claims cannot duplicate work, and acceptance unlocks synthesis', async t => {
   const service = await start();
   t.after(service.close);

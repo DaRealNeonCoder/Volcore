@@ -68,6 +68,14 @@ export default function DownloadPage() {
           </section>
         </div>
 
+        <section id="local-ai" className="mx-auto mt-4 max-w-[1240px] scroll-mt-6 rounded-3xl border border-white/10 bg-[#15161d] p-6 sm:p-8">
+          <h2 className="text-xl font-medium text-white">Volunteer a GPU for a swarm</h2>
+          <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm leading-6 text-[#b8b8c2]">
+            <li>Install a GPU build of llama.cpp. On Windows, extract the x64 Vulkan archive and add the folder containing llama-server.exe to PATH. <a className="underline" href="https://github.com/ggml-org/llama.cpp/releases/tag/b12655">Tested runtime ↗</a></li>
+            <li>Open Local AI in Volcore Host, choose your GPU, and pick a model. The host suggests a standard Qwen model that fits the memory free on that device. You can also use a single-file GGUF from Hugging Face or a file on your computer; Volcore does not review those.</li>
+            <li>Choose Download and volunteer. The host checks the weights and runs the model locally. Stop local AI at any time to release your GPU.</li>
+          </ol>
+        </section>
         <div className="mx-auto mt-4 max-w-[1240px] rounded-3xl border border-white/10 bg-[#15161d] p-6 sm:p-8">
           <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
             <div>

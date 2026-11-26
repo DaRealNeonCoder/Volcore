@@ -1,6 +1,6 @@
 # Volcore Agent Swarms: Product and Implementation Plan
 
-**Status:** The first volunteer-agent release is implemented in this repository. See the [current setup and volunteer protocol](../README.md). This roadmap describes the broader design, including later GPU work.  
+**Status:** The repository includes the volunteer-agent protocol and single-GPU llama.cpp inference for public text assignments. See the [current setup and volunteer protocol](../README.md). This roadmap describes the broader design.
 **Prepared:** 2026-11-23  
 **Scope:** Product design and implementation roadmap.
 

@@ -15,6 +15,10 @@ async function forward(req: Request, ctx: Context) {
     const token = req.headers.get("authorization") ?? "";
     if (!/^Bearer [a-f0-9]{64}$/.test(token)) return Response.json({ error: "Assignment token required." }, { status: 401 });
     headers.set("authorization", token);
+    // The coordinator rate-limits by client address, so pass the visitor's address rather than this server's.
+    // Hosting adds the real client last; anything a visitor puts before it is ignored.
+    const client = req.headers.get("x-forwarded-for")?.split(",").pop()?.trim();
+    if (client && /^[\da-fA-F:.]{3,45}$/.test(client)) headers.set("x-forwarded-for", client);
   }
   const init: RequestInit & { duplex?: "half" } = { method: req.method, headers };
   if (req.method === "POST") {

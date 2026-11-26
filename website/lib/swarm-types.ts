@@ -16,5 +16,5 @@ export type OwnerView = {
   nextTaskId: string | null;
   task: { id: string; title: string; brief: string; state: TaskState } | null;
   items: { id: string; brief: string; stage: number; state: keyof SwarmCounts;
-    feedback: string | null; attemptId: string | null; report: string | null; evidence: string | null }[];
+    localOk: boolean; feedback: string | null; attemptId: string | null; report: string | null; evidence: string | null }[];
 };
