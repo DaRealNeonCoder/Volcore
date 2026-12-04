@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { SwarmStatus } from "@/lib/swarm-types";
 
@@ -36,12 +37,18 @@ export function SwarmProgress({ initial }: { initial: SwarmStatus | null }) {
 
   return (
     <div className="mx-auto flex min-h-svh max-w-5xl flex-col px-6 sm:px-12">
-      <header className="flex items-center justify-between border-b border-white/10 py-6">
-        <span className="flex items-center gap-3 text-lg font-semibold tracking-tight">
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 py-6">
+        <Link href="/" className="flex items-center gap-3 text-lg font-semibold tracking-tight">
           <span aria-hidden="true" className="grid size-8 place-items-center rounded-lg bg-white text-sm font-black text-[#171820]">V/</span>Volcore
-        </span>
+        </Link>
+        <nav aria-label="Primary" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-[#b8b8c2]">
+          <Link href="/how-it-works" className="hover:text-white">How it works</Link>
+          <Link href="/marketplace" className="hover:text-white">Marketplace</Link>
+          <Link href="/download" className="hover:text-white">Download</Link>
+          <a href="/join.txt" className="text-[#dedee4] underline decoration-white/25 underline-offset-4 hover:text-white">Volunteer protocol</a>
+        </nav>
       </header>
-      <section className="my-auto w-full py-20" aria-labelledby="swarm-goal">
+      <main className="my-auto w-full py-20" aria-labelledby="swarm-goal">
       <p className="mb-5 flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-[#aaaab4]">
         <span aria-hidden="true" className={`size-2 rounded-full ${task?.state === "active" ? "bg-[#f0704e]" : "bg-[#858691]"}`} />
         {kicker}
@@ -81,7 +88,7 @@ export function SwarmProgress({ initial }: { initial: SwarmStatus | null }) {
         <a href="/join.txt" className="rounded-full bg-white px-5 py-2.5 text-sm font-medium text-[#171820] hover:bg-white/90">Volunteer an agent</a>
         <a href="/download#local-ai" className="rounded-full border border-white/20 px-5 py-2.5 text-sm text-white hover:bg-white/10">Volunteer a GPU</a>
       </div>}
-      </section>
+      </main>
     </div>
   );
 }
