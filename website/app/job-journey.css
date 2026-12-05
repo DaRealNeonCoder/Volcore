@@ -112,7 +112,12 @@
 .jj .rig[data-state="running"] .blade { fill: var(--jj-accent); opacity: .85; }
 .jj .packet-in { fill: var(--jj-accent); opacity: 0; }
 .jj .rig[data-state="offer"] .packet-in { animation: jj-drop 1.2s cubic-bezier(.3,.7,.2,1) forwards; }
-@keyframes jj-drop { 0% { opacity: 0; transform: translateY(-80px); } 40% { opacity: 1; } 100% { opacity: 1; transform: translateY(0); } }
+@keyframes jj-drop {
+  0% { opacity: 0; transform: translateY(-80px) scale(1); filter: blur(0); }
+  36% { opacity: 1; transform: translateY(0) scale(1); }
+  58% { opacity: 1; transform: translateY(0) scale(1); }
+  100% { opacity: 0; transform: translateY(136px) scale(.12); filter: blur(7px); }
+}
 .jj .status {
   display: inline-flex; align-items: center; gap: .7em; font-family: var(--jj-mono); font-size: clamp(12px, 1.6vmin, 20px);
   border: 1px solid var(--jj-line); background: var(--jj-surface); padding: .55em 1em; border-radius: 999px; min-width: 18ch; justify-content: center;

@@ -43,15 +43,14 @@ export function requireRenter(req, res, next) {
   next();
 }
 
-/** Fixed-window limiter keyed by caller (IP by default). In-memory per instance. */
-export function rateLimit({ windowMs, max, key = (req) => req.ip }) {
+/** Fixed-window limiter keyed by caller. In-memory per instance. */
+export function fixedWindowLimit({ windowMs, max }) {
   const hits = new Map();
   setInterval(() => {
     const now = Date.now();
     for (const [k, v] of hits) if (v.reset <= now) hits.delete(k);
   }, windowMs).unref();
-  return (req, res, next) => {
-    const k = key(req);
+  return (k) => {
     const now = Date.now();
     let entry = hits.get(k);
     if (!entry || entry.reset <= now) {
@@ -59,8 +58,16 @@ export function rateLimit({ windowMs, max, key = (req) => req.ip }) {
       hits.set(k, entry);
     }
     entry.count += 1;
-    if (entry.count > max) {
-      res.set('Retry-After', String(Math.ceil((entry.reset - now) / 1000)));
+    return entry.count > max ? Math.ceil((entry.reset - now) / 1000) : 0;
+  };
+}
+
+export function rateLimit({ windowMs, max, key = (req) => req.ip }) {
+  const limit = fixedWindowLimit({ windowMs, max });
+  return (req, res, next) => {
+    const retry = limit(key(req));
+    if (retry) {
+      res.set('Retry-After', String(retry));
       return res.status(429).json({ error: 'too many requests' });
     }
     next();

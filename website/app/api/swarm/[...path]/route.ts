@@ -1,4 +1,4 @@
-import { swarmFetch } from "@/lib/swarm-server";
+import { publicSwarmRequest } from "@/lib/swarm-server";
 
 type Context = { params: Promise<{ path: string[] }> };
 export const dynamic = "force-dynamic";
@@ -31,7 +31,7 @@ async function forward(req: Request, ctx: Context) {
     init.duplex = "half";
   }
   try {
-    const res = await swarmFetch(path, init);
+    const res = await publicSwarmRequest(path, req, init);
     const outputHeaders = new Headers({ "content-type": "application/json", "cache-control": "no-store" });
     const retry = res.headers.get("retry-after");
     if (retry) outputHeaders.set("retry-after", retry);

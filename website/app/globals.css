@@ -97,6 +97,43 @@ body {
   pointer-events: none;
 }
 
+.route-loading {
+  position: relative;
+  display: grid;
+  min-height: 100svh;
+  align-items: center;
+  overflow: hidden;
+  padding: 2rem;
+  background: radial-gradient(ellipse at 75% 42%, rgba(232, 93, 58, .13), transparent 48%), var(--background);
+}
+
+.route-loading-content {
+  display: grid;
+  width: min(100%, 46rem);
+  gap: 1rem;
+  margin-inline: auto;
+}
+
+.route-loading-mark,
+.route-loading-title,
+.route-loading-copy,
+.route-loading-card {
+  display: block;
+  border: 1px solid rgba(255, 255, 255, .08);
+  background: linear-gradient(100deg, #1b1c24 25%, #29242a 42%, #1b1c24 60%);
+  background-size: 240% 100%;
+  animation: route-loading-shimmer 1.8s ease-in-out infinite;
+}
+
+.route-loading-mark { width: 2.25rem; height: 2.25rem; border-radius: 0.7rem; }
+.route-loading-title { width: min(82%, 36rem); height: clamp(2.5rem, 8vw, 5.75rem); margin-top: .75rem; border-radius: .75rem; }
+.route-loading-copy { width: min(92%, 31rem); height: 1rem; border-radius: 1rem; }
+.route-loading-card { width: 100%; height: clamp(10rem, 30vw, 17rem); margin-top: 1.25rem; border-radius: 1rem; }
+
+@keyframes route-loading-shimmer {
+  to { background-position: -140% 0; }
+}
+
 .loading-line {
   position: absolute;
   inset: 0 0 auto;

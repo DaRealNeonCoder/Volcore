@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { SwarmProgress } from "@/components/swarm-progress";
-import { swarmFetch } from "@/lib/swarm-server";
+import { swarmStatusRequest } from "@/lib/swarm-server";
 import type { SwarmStatus } from "@/lib/swarm-types";
 import "./fleet.css";
 
@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 export default async function SwarmPage() {
   let initial: SwarmStatus | null = null;
   try {
-    const response = await swarmFetch("status");
+    const response = await swarmStatusRequest();
     if (response.ok) initial = await response.json();
   } catch { /* The public view will retry. */ }
   return <SwarmProgress initial={initial} />;

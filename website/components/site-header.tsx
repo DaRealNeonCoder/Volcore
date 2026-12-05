@@ -1,8 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { Menu, X, ArrowUpRight, CircleUserRound, LogOut, ChevronDown } from "lucide-react";
+import { Menu, X, CircleUserRound, LogOut, ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { authClient } from "@/lib/auth-client";
 import { VolcoreIcon } from "@/components/volcore-icon";
@@ -15,8 +14,7 @@ const navItems = [
 ];
 
 export function SiteHeader() {
-  const path = usePathname();
-  return path === "/swarm" || path === "/swarm/manage" ? null : <ComputeHeader />;
+  return <ComputeHeader />;
 }
 
 function ComputeHeader() {
@@ -41,9 +39,6 @@ function ComputeHeader() {
         </nav>
 
         <div className="hidden items-center gap-2 sm:flex">
-          <Link href="/swarm" className="px-3 py-2 text-[12px] text-[#b8b8c2] hover:text-white lg:hidden">
-            Agent fleet
-          </Link>
           {session?.user ? (
             <div className="relative">
               <button
@@ -78,10 +73,6 @@ function ComputeHeader() {
               Sign in
             </Link>
           )}
-          <Link href="/marketplace" className="group flex items-center gap-2 rounded-full bg-[var(--volcano)] px-4 py-2 text-[12px] font-medium text-white transition hover:bg-[var(--volcano-bright)]">
-            Explore compute
-            <ArrowUpRight size={13} className="transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-          </Link>
         </div>
 
         <button type="button" aria-label="Toggle menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((value) => !value)} className="rounded-full p-2 text-white sm:hidden">
@@ -111,17 +102,11 @@ function ComputeHeader() {
                 >
                   <LogOut size={16} /> Sign out
                 </button>
-                <Link href="/marketplace" onClick={() => setMenuOpen(false)} className="flex items-center justify-center rounded-xl bg-[var(--volcano)] px-3 py-3 text-sm font-medium text-white">
-                  Explore
-                </Link>
               </>
             ) : (
               <>
                 <Link href="/login" onClick={() => setMenuOpen(false)} className="flex items-center justify-center gap-2 rounded-xl border border-white/10 px-3 py-3 text-sm text-white">
                   <CircleUserRound size={16} /> Sign in
-                </Link>
-                <Link href="/marketplace" onClick={() => setMenuOpen(false)} className="flex items-center justify-center rounded-xl bg-[var(--volcano)] px-3 py-3 text-sm font-medium text-white">
-                  Explore
                 </Link>
               </>
             )}

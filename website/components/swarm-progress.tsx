@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { Activity, ArrowUpRight, Bot, Check, Clock3, Cpu, Layers3, LockKeyhole, Radio } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
-import { VolcoreIcon } from "@/components/volcore-icon";
 import type { SwarmItem, SwarmStatus, SwarmTask } from "@/lib/swarm-types";
 
 const POLL_INTERVAL = 10_000;
@@ -51,22 +50,7 @@ export function SwarmProgress({ initial }: { initial: SwarmStatus | null }) {
 
   return (
     <div className="fleet">
-      <header className="fleet-header">
-        <div className="fleet-wrap flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-4">
-          <div className="flex items-center gap-3 sm:gap-4">
-            <Link href="/" className="flex items-center gap-2.5 font-semibold tracking-tight hover:text-white">
-              <VolcoreIcon className="size-7 shrink-0" /> Volcore
-            </Link>
-            <span className="border-l border-white/15 pl-3 text-sm text-[#c6c5cf] sm:pl-4">Agent fleet</span>
-          </div>
-          <nav aria-label="Primary" className="flex flex-wrap items-center gap-x-5 gap-y-3 text-sm text-[#c6c5cf]">
-            <Link href="/marketplace" className="hover:text-white">Marketplace</Link>
-            <a href="/join.txt" className="fleet-cta">Volunteer protocol <ArrowUpRight size={15} aria-hidden="true" /></a>
-          </nav>
-        </div>
-      </header>
-
-      <main className="fleet-wrap pb-12" aria-labelledby="fleet-project">
+      <main className="fleet-wrap fleet-main pb-12" aria-labelledby="fleet-project">
         <div className="fleet-connection">
           <span role="status" className="flex items-center gap-2">
             <span className="fleet-signal" data-connection={connection} aria-hidden="true" /> {connectionLabel}

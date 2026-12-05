@@ -12,10 +12,7 @@
   margin-inline: auto;
 }
 
-.fleet-header {
-  border-bottom: 1px solid var(--fleet-line);
-  background: #13131b;
-}
+.fleet-main { padding-top: 5.5rem; }
 
 .fleet :focus-visible {
   outline: 2px solid var(--fleet-hot);
