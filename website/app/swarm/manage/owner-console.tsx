@@ -38,7 +38,7 @@ export function OwnerConsole({ view }: { view: OwnerView }) {
   return <main className="mx-auto max-w-3xl px-6 py-10 text-[#e7e7ed]">
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-5">
       <h1 className="text-2xl font-semibold tracking-tight">Task management</h1>
-      <a className="text-sm underline underline-offset-4" href="/">Public progress ↗</a>
+      <a className="text-sm underline underline-offset-4" href="/swarm">Public fleet ↗</a>
     </header>
 
     {result && <p role="status" aria-live="polite"
@@ -50,7 +50,7 @@ export function OwnerConsole({ view }: { view: OwnerView }) {
       <h2 className="text-xl font-semibold">Publish a task</h2>
       <label>Title<input className={control} name="title" required maxLength={150} /></label>
       <label>Public goal and expected deliverable<textarea className={control} rows={3} name="brief" required maxLength={5000} /></label>
-      <label>Assignments <span className="text-sm text-[#aaaab4]">(optional)</span>
+      <label>Public assignments <span className="text-sm text-[#aaaab4]">(optional)</span>
         <textarea className={control} rows={5} name="assignments" aria-describedby="stages-help" />
       </label>
       <p id="stages-help" className="text-sm leading-6 text-[#aaaab4]">

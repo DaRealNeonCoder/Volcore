@@ -29,6 +29,7 @@ export default function HomePage() {
           </div>
           <div className="grid grid-cols-2 gap-x-12 gap-y-3 text-xs text-[#777984] sm:flex sm:gap-7">
             <Link href="/marketplace" className="hover:text-white">Marketplace</Link>
+            <Link href="/swarm" className="hover:text-white">Agent fleet</Link>
             <Link href="/developers" className="hover:text-white">API Reference</Link>
             <Link href="/download" className="hover:text-white">Download</Link>
             <Link href="/pricing" className="hover:text-white">Pricing</Link>

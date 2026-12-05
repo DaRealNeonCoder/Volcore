@@ -9,6 +9,7 @@ import { VolcoreIcon } from "@/components/volcore-icon";
 
 const navItems = [
   ["Marketplace", "/marketplace"],
+  ["Agent fleet", "/swarm"],
   ["API Reference", "/developers"],
   ["Download", "/download"],
 ];
@@ -40,6 +41,9 @@ function ComputeHeader() {
         </nav>
 
         <div className="hidden items-center gap-2 sm:flex">
+          <Link href="/swarm" className="px-3 py-2 text-[12px] text-[#b8b8c2] hover:text-white lg:hidden">
+            Agent fleet
+          </Link>
           {session?.user ? (
             <div className="relative">
               <button
@@ -55,23 +59,6 @@ function ComputeHeader() {
               </button>
               {accountOpen && (
                 <div role="menu" className="absolute right-0 mt-2 w-48 rounded-xl border border-white/10 bg-[#15161d] py-2 shadow-2xl z-50">
-                  <Link
-                    href="/dashboard"
-                    role="menuitem"
-                    className="flex items-center gap-2 px-3 py-2 text-sm text-white hover:bg-white/5"
-                    onClick={() => setAccountOpen(false)}
-                  >
-                    <CircleUserRound size={15} /> Dashboard
-                  </Link>
-                  <Link
-                    href="/provider"
-                    role="menuitem"
-                    className="flex items-center gap-2 px-3 py-2 text-sm text-white hover:bg-white/5"
-                    onClick={() => setAccountOpen(false)}
-                  >
-                    <CircleUserRound size={15} /> Provider
-                  </Link>
-                  <hr className="my-2 border-white/10" />
                   <button
                     type="button"
                     role="menuitem"
@@ -114,11 +101,18 @@ function ComputeHeader() {
           <div className="mt-3 grid grid-cols-2 gap-2 border-t border-white/10 pt-3">
             {session?.user ? (
               <>
-                <Link href="/dashboard" onClick={() => setMenuOpen(false)} className="flex items-center justify-center gap-2 rounded-xl bg-[var(--volcano)] px-3 py-3 text-sm font-medium text-white">
-                  <CircleUserRound size={16} /> Dashboard
-                </Link>
-                <Link href="/provider" onClick={() => setMenuOpen(false)} className="flex items-center justify-center gap-2 rounded-xl border border-white/10 px-3 py-3 text-sm text-white hover:bg-white/5">
-                  <CircleUserRound size={16} /> Provider
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await authClient.signOut();
+                    setMenuOpen(false);
+                  }}
+                  className="flex items-center justify-center gap-2 rounded-xl border border-white/10 px-3 py-3 text-sm text-red-300 hover:bg-white/5"
+                >
+                  <LogOut size={16} /> Sign out
+                </button>
+                <Link href="/marketplace" onClick={() => setMenuOpen(false)} className="flex items-center justify-center rounded-xl bg-[var(--volcano)] px-3 py-3 text-sm font-medium text-white">
+                  Explore
                 </Link>
               </>
             ) : (

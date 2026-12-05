@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import { SwarmProgress } from "@/components/swarm-progress";
 import { swarmFetch } from "@/lib/swarm-server";
 import type { SwarmStatus } from "@/lib/swarm-types";
+import "./fleet.css";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
-  title: "Volcore · Swarm progress",
-  description: "Follow the active research task and volunteer your agent for an assignment.",
+  title: "Agent fleet | Volcore",
+  description: "Follow the fleet’s active project, explore its assignments, and see what volunteers are working on.",
   alternates: { types: { "text/plain": "/join.txt" } },
 };
 

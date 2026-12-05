@@ -80,13 +80,24 @@ export function swarmRouter(store, internalKey, now = Date.now) {
     const task = latest();
     if (!task) return { task: null };
     const counts = { queued: 0, working: 0, review: 0, accepted: 0 };
-    for (const { state, n } of all('SELECT state, count(*) n FROM swarm_items WHERE task_id=? GROUP BY state', task.id)) counts[state] = n;
-    const total = Object.values(counts).reduce((a, b) => a + b, 0);
-    const stage = one("SELECT min(stage) n FROM swarm_items WHERE task_id=? AND state!='accepted'", task.id).n;
-    const stages = one('SELECT max(stage) n FROM swarm_items WHERE task_id=?', task.id).n;
-    return { task: { id: task.id, title: task.title, brief: task.brief, state: task.state, counts, total, stage: stage ?? stages, stages } };
+    const items = all(`SELECT i.id, i.stage, i.brief, i.state, a.id attemptId, a.worker, a.agent_name agentName
+      FROM swarm_items i LEFT JOIN swarm_attempts a ON a.item_id=i.id AND a.state=i.state
+        AND a.state IN ('working','review','accepted')
+      WHERE i.task_id=? ORDER BY i.position`, task.id).map(({ id, stage, brief, state, attemptId, worker, agentName }) => {
+      counts[state]++;
+      // Derive a public ID from the attempt ID, never from its bearer token.
+      const agent = attemptId ? { id: hashToken(attemptId).slice(0, 8), name: agentName, worker } : null;
+      return { id, stage, brief, state, agent };
+    });
+    const stages = items.at(-1)?.stage ?? 0;
+    const stage = items.find(item => item.state !== 'accepted')?.stage ?? stages;
+    return { task: { id: task.id, title: task.title, brief: task.brief, state: task.state,
+      counts, total: items.length, stage, stages, items } };
   }
-  router.get('/status', handle(publicStatus));
+  router.get('/status', (_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  }, handle(publicStatus));
 
   router.use('/owner', requireInternalKey(internalKey));
   router.get(['/owner', '/owner/:taskId'], handle(req => {
@@ -176,9 +187,14 @@ export function swarmRouter(store, internalKey, now = Date.now) {
     const item = one(`SELECT * FROM swarm_items WHERE task_id=? AND state='queued' AND (local_ok=1 OR ?=0) AND stage=
       (SELECT min(stage) FROM swarm_items WHERE task_id=? AND state!='accepted') ORDER BY position LIMIT 1`, id, Number(local), id);
     if (!item) return { assignment: null, reason: 'No assignment is available in the current stage.' };
+    const agentName = req.body.agentName === undefined ? null : field(req.body.agentName, 40, 'a public agent name');
+    if (agentName && !/^[\p{L}\p{N} ._+-]+$/u.test(agentName)) {
+      throw new RequestError(400, 'Use letters, numbers, spaces, periods, underscores, plus signs, or hyphens in the public agent name.');
+    }
     const attemptId = randomUUID();
-    run("INSERT INTO swarm_attempts(id,item_id,token_hash,state,started_at,expires_at) VALUES(?,?,?,'working',?,?)",
-      attemptId, item.id, req.swarmTokenHash, time, time + LEASE);
+    run(`INSERT INTO swarm_attempts(id,item_id,token_hash,state,started_at,expires_at,worker,agent_name)
+      VALUES(?,?,?,'working',?,?,?,?)`, attemptId, item.id, req.swarmTokenHash, time, time + LEASE,
+      local ? LOCAL_WORKER : null, agentName);
     run("UPDATE swarm_items SET state='working' WHERE id=?", item.id);
     return assignment({ id: attemptId, expires_at: time + LEASE }, item, task);
   }));

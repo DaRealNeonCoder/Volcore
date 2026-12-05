@@ -1,6 +1,14 @@
 export type SwarmCounts = Record<"queued" | "working" | "review" | "accepted", number>;
 export type TaskState = "active" | "completed" | "stopped";
-export type SwarmStatus = { task: null | {
+export type SwarmItem = {
+  id: string;
+  stage: number;
+  brief: string;
+  state: keyof SwarmCounts;
+  agent: { id: string; name: string | null; worker: "llama.cpp" | null } | null;
+};
+
+export type SwarmTask = {
   id: string;
   title: string;
   brief: string;
@@ -9,7 +17,10 @@ export type SwarmStatus = { task: null | {
   total: number;
   stage: number;
   stages: number;
-} };
+  items?: SwarmItem[];
+};
+
+export type SwarmStatus = { task: SwarmTask | null };
 
 export type OwnerView = {
   previousTaskId: string | null;

@@ -44,6 +44,10 @@ test('local AI claims only eligible text work in the current stage', async t => 
   const localToken = token();
   const { assignment } = await call('work/claim', localToken, { taskId: id, worker: 'llama.cpp' });
   assert.equal(assignment.brief, 'Compute the sum');
+  const [, localItem, lockedItem] = (await call('status')).task.items;
+  assert.equal(localItem.state, 'working');
+  assert.equal(localItem.agent.worker, 'llama.cpp');
+  assert.equal(lockedItem.agent, null);
   const pending = await call('work/claim', token(), { taskId: id, worker: 'llama.cpp' });
   assert.equal(pending.assignment, null);
   const owner = await call('owner', key);
@@ -82,23 +86,33 @@ test('only the owner publishes and reviews, racing claims cannot duplicate work,
   assert.equal((await call('owner/create', key, spec)).status, 409);
 
   const volunteers = [token(), token()];
-  const claims = await Promise.all(volunteers.map(secret => call('work/claim', secret, { taskId: id })));
+  assert.equal((await call('work/claim', token(), { taskId: id, agentName: 'private@example.com' })).status, 400);
+  const claims = await Promise.all(volunteers.map((secret, index) =>
+    call('work/claim', secret, { taskId: id, agentName: `Test Agent ${index + 1}` })));
   const winner = claims.findIndex(c => c.assignment);
   assert.equal(claims.filter(c => c.assignment).length, 1);
   const worker = volunteers[winner];
   const other = volunteers[1 - winner];
   const { attemptId } = claims[winner].assignment;
-  assert.equal((await call('work/claim', worker, { taskId: id })).assignment.attemptId, attemptId);
+  const [claimed] = (await call('status')).task.items;
+  assert.equal(claimed.state, 'working');
+  assert.equal(claimed.agent.name, `Test Agent ${winner + 1}`);
+  assert.equal((await call('work/claim', worker, { taskId: id, agentName: 'Renamed' })).assignment.attemptId, attemptId);
   assert.equal((await call('work/submit', other, result)).status, 410);
   assert.equal((await call('work/submit', worker, result)).receipt, attemptId);
   assert.equal((await call('work/submit', worker, result)).receipt, attemptId);
   assert.equal((await call('work/submit', worker, { ...result, report: 'altered' })).status, 409);
   let { task } = await call('status');
   assert.deepEqual(task.counts, { queued: 1, working: 0, review: 1, accepted: 0 });
+  assert.deepEqual(task.items[0], { ...claimed, state: 'review' });
+  assert.deepEqual(Object.keys(claimed.agent).sort(), ['id', 'name', 'worker']);
+  assert.ok(!JSON.stringify(task).includes(attemptId));
+  assert.ok(!JSON.stringify(task).includes(result.evidence));
   assert.equal((await call('work/claim', other, { taskId: id })).assignment, null);
   assert.equal((await call('owner/review', worker, { attemptId, decision: 'accept' })).status, 401);
   assert.equal((await call('owner/review', key, { attemptId, decision: 'return' })).status, 400);
   assert.ok((await call('owner/review', key, { attemptId, decision: 'return', note: 'Show your arithmetic.' })).reviewed);
+  assert.deepEqual((await call('status')).task.items[0], { ...claimed, state: 'queued', agent: null });
 
   const retry = await call('work/claim', other, { taskId: id });
   assert.equal(retry.assignment.feedback, 'Show your arithmetic.');
@@ -117,6 +131,9 @@ test('only the owner publishes and reviews, racing claims cannot duplicate work,
   task = (await call('status')).task;
   assert.equal(task.counts.accepted, task.total);
   assert.equal(task.state, 'completed');
+  assert.equal(task.items[0].state, 'accepted');
+  assert.notEqual(task.items[0].agent.id, claimed.agent.id);
+  assert.equal(task.items[0].agent.name, null);
   assert.equal((await call('work/claim', token(), { taskId: id })).status, 409);
   assert.equal((await call('work/submit', reviewer, result)).state, 'accepted');
 });
@@ -141,7 +158,9 @@ test('restart preserves claims, abandoned work expires, heartbeats are capped an
   }
   time = startTime + 60 * 60000;
   assert.equal((await call('work/submit', first, result)).status, 410);
-  assert.equal((await call('status')).task.counts.queued, 2);
+  const expired = (await call('status')).task;
+  assert.equal(expired.counts.queued, 2);
+  assert.equal(expired.items[0].agent, null);
   const second = token();
   assert.ok((await call('work/claim', second, { taskId: id })).assignment);
   assert.ok((await call('work/release', second, {})).released);

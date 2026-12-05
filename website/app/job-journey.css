@@ -100,8 +100,7 @@
 .jj .rig .fingers rect { fill: #c9a24a; opacity: .75; }
 .jj .rig .ledbar { fill: var(--jj-accent); opacity: .12; transition: opacity .6s; }
 .jj .rig .core { fill: var(--jj-accent); opacity: 0; transition: opacity .8s; filter: blur(22px); }
-.jj .fan { transform-box: fill-box; transform-origin: center; animation: jj-spin var(--spin, 6s) linear infinite; }
-@keyframes jj-spin { to { transform: rotate(360deg); } }
+.jj .fan { transform-box: fill-box; transform-origin: center; }
 .jj .zz text { font-family: var(--jj-display); font-weight: 800; fill: var(--jj-muted); opacity: 0; }
 .jj .rig[data-state="idle"] .zz text { animation: jj-zz 2.4s ease-out infinite; }
 .jj .rig[data-state="idle"] .zz text:nth-child(2) { animation-delay: .8s; }

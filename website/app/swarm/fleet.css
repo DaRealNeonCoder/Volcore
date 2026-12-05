@@ -1,0 +1,262 @@
+.fleet {
+  --fleet-line: #2b2a34;
+  --fleet-panel: #15151e;
+  --fleet-hot: #ff957a;
+  --fleet-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+  min-height: 100svh;
+  background: #101018;
+}
+
+.fleet-wrap {
+  width: min(100% - 2rem, 72rem);
+  margin-inline: auto;
+}
+
+.fleet-header {
+  border-bottom: 1px solid var(--fleet-line);
+  background: #13131b;
+}
+
+.fleet :focus-visible {
+  outline: 2px solid var(--fleet-hot);
+  outline-offset: 3px;
+}
+
+.fleet-cta,
+.fleet-follow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #4e3436;
+  border-radius: 0.5rem;
+  background: #261c24;
+  color: #ffb39e;
+  font-size: 0.8125rem;
+}
+
+.fleet-cta:hover,
+.fleet-follow:hover {
+  background: #39252c;
+}
+
+.fleet-connection {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.375rem 1rem;
+  padding-block: 1.5rem 0.875rem;
+  color: #b4b2c1;
+  font: 0.6875rem/1.5 var(--fleet-mono);
+}
+
+.fleet-signal,
+.fleet-card-state > span {
+  flex: none;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.fleet-signal[data-connection="online"] {
+  color: #75dfb6;
+  box-shadow: 0 0 0.625rem currentColor;
+}
+
+.fleet-signal[data-connection="offline"] {
+  color: #efc37b;
+}
+
+.fleet-hero {
+  border: 1px solid #423038;
+  background:
+    radial-gradient(ellipse at 92% 40%, #4b252b82, transparent 62%),
+    linear-gradient(#bbaec60a 1px, transparent 1px),
+    linear-gradient(90deg, #bbaec60a 1px, transparent 1px),
+    #17151f;
+  background-size: auto, 28px 28px, 28px 28px, auto;
+}
+
+.fleet-project {
+  display: grid;
+  align-items: center;
+  gap: 2rem;
+  padding: clamp(1.5rem, 4vw, 3rem);
+}
+
+.fleet-eyebrow {
+  font: 0.6875rem/1.5 var(--fleet-mono);
+  letter-spacing: 0.115em;
+  text-transform: uppercase;
+}
+
+.fleet-title {
+  overflow-wrap: anywhere;
+  font-size: clamp(2.25rem, 6vw, 4.25rem);
+  line-height: 1.02;
+  font-weight: 700;
+  letter-spacing: -0.055em;
+}
+
+.fleet-completion {
+  display: grid;
+  justify-items: center;
+  gap: 0.625rem;
+  width: max-content;
+}
+
+.fleet-meter {
+  display: grid;
+  place-items: center;
+  width: 7.5rem;
+  height: 7.5rem;
+  padding: 0.375rem;
+  border-radius: 50%;
+  background: conic-gradient(var(--fleet-hot) var(--fleet-progress), #593943 var(--fleet-progress));
+  box-shadow: 0 0 2.25rem #f0704e19;
+}
+
+.fleet-meter > span {
+  display: grid;
+  grid-auto-flow: column;
+  align-items: baseline;
+  align-content: center;
+  justify-content: center;
+  gap: 0.125rem;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: #211823;
+  font: 600 2.125rem/1 var(--fleet-mono);
+}
+
+.fleet-meter small {
+  color: #ffb39e;
+  font-size: 0.9375rem;
+}
+
+.fleet-metrics { margin-top: 0.75rem; }
+
+.fleet [data-state="working"] { --fleet-state: #ff9a80; }
+.fleet [data-state="review"] { --fleet-state: #efc37b; }
+.fleet [data-state="accepted"] { --fleet-state: #83e4bc; }
+.fleet [data-state="queued"] { --fleet-state: #b6b3c5; }
+
+.fleet-metric,
+.fleet-card,
+.fleet-stage {
+  min-width: 0;
+  border: 1px solid var(--fleet-line);
+  border-radius: 0.75rem;
+  background: var(--fleet-panel);
+}
+
+.fleet-metric {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.375rem;
+  padding: 0.875rem 0.75rem;
+}
+
+.fleet-metric dt { color: #c6c5cf; font-size: 0.8125rem; }
+.fleet-metric dd { grid-row: 2; font: 600 1.5rem/1 var(--fleet-mono); }
+
+.fleet-metric-icon,
+.fleet-stage-icon {
+  display: grid;
+  place-items: center;
+  width: 1.875rem;
+  height: 1.875rem;
+  border-radius: 0.4375rem;
+  background: #ffffff0a;
+  color: var(--fleet-state, #b6b3c5);
+}
+
+.fleet-metric-icon { grid-area: 1 / 2 / span 2; align-self: center; }
+
+.fleet-board { display: grid; gap: 0.875rem; align-items: start; }
+.fleet-stages { display: flex; gap: 0.5rem; overflow-x: auto; padding: 0.25rem; margin: -0.25rem; }
+.fleet-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); }
+
+.fleet-stage,
+.fleet-follow { cursor: pointer; }
+
+.fleet-stage {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.625rem;
+  min-width: 8.75rem;
+  padding: 0.625rem;
+}
+
+.fleet-stage:hover { background: #201e2a; }
+.fleet-stage[aria-pressed="true"] { border-color: #9c625b; background: #241c26; }
+.fleet-stage[data-active="true"] .fleet-stage-icon { color: var(--fleet-hot); }
+.fleet-stage-active { padding-inline-start: 0.25rem; color: var(--fleet-hot); font-size: 0.6875rem; }
+
+.fleet-follow[aria-pressed="false"] {
+  border-color: var(--fleet-line);
+  background: var(--fleet-panel);
+  color: #c6c5cf;
+}
+
+.fleet-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 1rem;
+}
+
+.fleet-card[data-state="working"] {
+  border-color: #60413e;
+  background: linear-gradient(145deg, #271c25, var(--fleet-panel) 75%);
+}
+
+.fleet-card-state {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--fleet-state);
+  font: 0.75rem/1.5 var(--fleet-mono);
+}
+
+.fleet-card[data-state="working"] .fleet-card-state > span {
+  box-shadow: 0 0 0.65rem currentColor;
+  animation: fleet-pulse 2.4s ease-in-out infinite;
+}
+
+.fleet-agent {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.375rem 0.5rem;
+  width: 100%;
+  margin-top: auto;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--fleet-line);
+  color: #c6c5cf;
+  font-size: 0.8125rem;
+}
+
+.fleet-agent-id { color: #a9a8b6; font: 0.625rem/1.5 var(--fleet-mono); }
+
+@keyframes fleet-pulse { 50% { opacity: 0.45; } }
+
+@media (min-width: 40rem) {
+  .fleet-wrap { width: min(100% - 4rem, 72rem); }
+  .fleet-project { grid-template-columns: minmax(0, 1fr) auto; }
+  .fleet-meter { width: 8.75rem; height: 8.75rem; }
+  .fleet-metric { padding-inline: 1rem; }
+}
+
+@media (min-width: 52rem) {
+  .fleet-board { grid-template-columns: 13rem minmax(0, 1fr); }
+  .fleet-stages { flex-direction: column; overflow: visible; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fleet-card[data-state="working"] .fleet-card-state > span { animation: none; }
+}

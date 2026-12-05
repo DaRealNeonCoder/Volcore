@@ -126,12 +126,36 @@ export function JobJourney() {
     /* hero rig */
     const rig = $("#rig");
     const order: RigState[] = ["idle", "offer", "running", "done"];
+    const fans = $$(".fan", rig);
+    const fanSpeeds: Record<RigState, number> = {
+      idle: 360 / 7,
+      offer: 360 / 2.4,
+      running: 360 / 0.55,
+      done: 360 / 3.2,
+    };
+    let fanAngle = 0;
+    let fanSpeed = fanSpeeds.idle;
+    let targetFanSpeed = fanSpeeds.idle;
+    let fanLastTime = performance.now();
+    if (!reduced) {
+      const tickFan = (now: number) => {
+        if (!alive) return;
+        const dt = Math.min((now - fanLastTime) / 1000, 0.1);
+        fanLastTime = now;
+        fanSpeed += (targetFanSpeed - fanSpeed) * (1 - Math.exp(-4.5 * dt));
+        fanAngle = (fanAngle + fanSpeed * dt) % 360;
+        const t = `rotate(${fanAngle}deg)`;
+        fans.forEach((f) => { f.style.transform = t; });
+        requestAnimationFrame(tickFan);
+      };
+      const fanRaf = requestAnimationFrame(tickFan);
+      cleanups.push(() => cancelAnimationFrame(fanRaf));
+    }
     let rigI = 0;
     const setRig = (s: RigState) => {
       rig.dataset.state = s;
       $("#rigStatus").textContent = COPY.rig[s];
-      const spin = s === "running" ? "0.55s" : s === "offer" ? "2.4s" : s === "done" ? "3.2s" : "7s";
-      $$(".fan", rig).forEach((f) => f.style.setProperty("--spin", spin));
+      targetFanSpeed = fanSpeeds[s];
       $$(".steps span", rig).forEach((sp, i) => sp.classList.toggle("on", i <= order.indexOf(s)));
     };
     if (reduced) setRig("running");

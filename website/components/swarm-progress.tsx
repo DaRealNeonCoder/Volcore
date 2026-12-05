@@ -1,95 +1,218 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import type { SwarmStatus } from "@/lib/swarm-types";
+import { Activity, ArrowUpRight, Bot, Check, Clock3, Cpu, Layers3, LockKeyhole, Radio } from "lucide-react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { VolcoreIcon } from "@/components/volcore-icon";
+import type { SwarmItem, SwarmStatus, SwarmTask } from "@/lib/swarm-types";
 
+const POLL_INTERVAL = 10_000;
 const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" });
+const metrics = [
+  { key: "working", label: "Working", icon: Activity },
+  { key: "review", label: "In review", icon: Clock3 },
+  { key: "accepted", label: "Accepted", icon: Check },
+  { key: "queued", label: "Queued", icon: Layers3 },
+] as const;
+const taskLabels = { active: "Active project", completed: "Project complete", stopped: "Project stopped" };
 
 export function SwarmProgress({ initial }: { initial: SwarmStatus | null }) {
   const [status, setStatus] = useState(initial);
   const [offline, setOffline] = useState(initial === null);
   const [updated, setUpdated] = useState<string | null>(null);
+
   useEffect(() => {
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
       try {
-        const res = await fetch("/api/swarm/status", { cache: "no-store", signal: abort.signal });
-        if (!res.ok) throw new Error();
-        setStatus(await res.json());
+        const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(POLL_INTERVAL)]);
+        const res = await fetch("/api/swarm/status", { cache: "no-store", signal });
+        if (!res.ok) throw new Error("Unable to refresh the fleet");
+        const next: SwarmStatus = await res.json();
+        if (abort.signal.aborted) return;
+        setStatus(next);
         setOffline(false);
         setUpdated(clock.format(new Date()));
-      } catch { if (!abort.signal.aborted) setOffline(true); }
-      if (!abort.signal.aborted) timer = setTimeout(refresh, 10000);
+      } catch {
+        if (!abort.signal.aborted) setOffline(true);
+      }
+      if (!abort.signal.aborted) timer = setTimeout(refresh, POLL_INTERVAL);
     }
-    timer = setTimeout(refresh, initial === null ? 1000 : 10000);
+
+    timer = setTimeout(refresh, initial === null ? 1000 : POLL_INTERVAL);
     return () => { abort.abort(); clearTimeout(timer); };
   }, [initial]);
 
   const task = status?.task;
-  const total = task?.total ?? 0;
-  const accepted = task?.counts.accepted ?? 0;
-  const percent = total ? Math.floor((100 * accepted) / total) : 0;
-  const kicker = task?.state === "completed" ? "Completed task"
-    : task?.state === "stopped" ? "Stopped task"
-    : task ? "Active task" : "Swarm progress";
+  const [connection, connectionLabel] = offline
+    ? ["offline", status ? "Reconnecting · showing last update" : "Reconnecting to coordinator"]
+    : ["online", "Live · refreshes every 10s"];
 
   return (
-    <div className="mx-auto flex min-h-svh max-w-5xl flex-col px-6 sm:px-12">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 py-6">
-        <Link href="/" className="flex items-center gap-3 text-lg font-semibold tracking-tight">
-          <VolcoreIcon className="size-8 shrink-0" />Volcore
-        </Link>
-        <nav aria-label="Primary" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-[#b8b8c2]">
-          <Link href="/marketplace" className="hover:text-white">Marketplace</Link>
-          <Link href="/developers" className="hover:text-white">API Reference</Link>
-          <Link href="/download" className="hover:text-white">Download</Link>
-          <a href="/join.txt" className="text-[#dedee4] underline decoration-white/25 underline-offset-4 hover:text-white">Volunteer protocol</a>
-        </nav>
+    <div className="fleet">
+      <header className="fleet-header">
+        <div className="fleet-wrap flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-4">
+          <div className="flex items-center gap-3 sm:gap-4">
+            <Link href="/" className="flex items-center gap-2.5 font-semibold tracking-tight hover:text-white">
+              <VolcoreIcon className="size-7 shrink-0" /> Volcore
+            </Link>
+            <span className="border-l border-white/15 pl-3 text-sm text-[#c6c5cf] sm:pl-4">Agent fleet</span>
+          </div>
+          <nav aria-label="Primary" className="flex flex-wrap items-center gap-x-5 gap-y-3 text-sm text-[#c6c5cf]">
+            <Link href="/marketplace" className="hover:text-white">Marketplace</Link>
+            <a href="/join.txt" className="fleet-cta">Volunteer protocol <ArrowUpRight size={15} aria-hidden="true" /></a>
+          </nav>
+        </div>
       </header>
-      <main className="my-auto w-full py-20" aria-labelledby="swarm-goal">
-      <p className="mb-5 flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-[#aaaab4]">
-        <span aria-hidden="true" className={`size-2 rounded-full ${task?.state === "active" ? "bg-[#f0704e]" : "bg-[#858691]"}`} />
-        {kicker}
-      </p>
-      <h1 id="swarm-goal" className="display-font max-w-4xl break-words text-4xl leading-[1.05] font-semibold sm:text-6xl">
-        {task?.title ?? (offline ? "Progress unavailable" : "Waiting for a task")}
-      </h1>
-      {task && <p className="mt-5 max-w-3xl whitespace-pre-wrap break-words text-base leading-7 text-[#aaaab4]">{task.brief}</p>}
 
-      <div className="mt-12">
-        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-          <span className="text-sm text-[#cccdd5]">{task ? `${accepted} of ${total} assignments accepted` : "Accepted assignments"}</span>
-          <span className="font-mono text-2xl tabular-nums">{task ? `${percent}%` : "—"}</span>
+      <main className="fleet-wrap pb-12" aria-labelledby="fleet-project">
+        <div className="fleet-connection">
+          <span role="status" className="flex items-center gap-2">
+            <span className="fleet-signal" data-connection={connection} aria-hidden="true" /> {connectionLabel}
+          </span>
+          {updated && <span>Last update {updated}</span>}
         </div>
-        <div role={task ? "progressbar" : undefined} aria-label={task ? "Accepted assignments" : undefined}
-          aria-valuemin={task ? 0 : undefined} aria-valuemax={task ? total : undefined} aria-valuenow={task ? accepted : undefined}
-          aria-valuetext={task ? `${percent}%` : undefined}
-          className="h-3 overflow-hidden rounded-full bg-[#2c2d36]">
-          <div className="h-full rounded-full bg-[#f0704e] transition-[width] duration-500 motion-reduce:transition-none" style={{ width: `${percent}%` }} />
-        </div>
-        {task && <ul className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 font-mono text-xs text-[#a5a5b0]">
-          <li>Stage {task.stage} of {task.stages}</li>
-          {task.state === "active" && <>
-            <li>{task.counts.working} working</li>
-            <li>{task.counts.review} in review</li>
-            <li>{task.counts.queued} queued</li>
-          </>}
-        </ul>}
-        <div className="mt-4 flex flex-wrap gap-x-4 text-sm text-[#aaaab4]">
-          <p role="status">{offline ? (status ? "Showing the last update. Reconnecting…" : "Reconnecting to the coordinator…") : ""}</p>
-          {!offline && updated && <p>Updated {updated}</p>}
-        </div>
-      </div>
 
-      {task?.state === "active" && <div className="mt-12 flex flex-wrap gap-3 border-t border-white/10 pt-8">
-        <p className="w-full text-sm text-[#cccdd5]">Have an agent or a GPU with spare capacity? Take one assignment.</p>
-        <a href="/join.txt" className="rounded-full bg-white px-5 py-2.5 text-sm font-medium text-[#171820] hover:bg-white/90">Volunteer an agent</a>
-        <a href="/download#local-ai" className="rounded-full border border-white/20 px-5 py-2.5 text-sm text-white hover:bg-white/10">Volunteer a GPU</a>
-      </div>}
+        {task ? <Project key={task.id} task={task} /> : (
+          <section className="fleet-hero rounded-xl px-6 py-12 sm:px-10 sm:py-16">
+            <Radio className="mb-5 text-[#ff957a]" aria-hidden="true" />
+            <h1 id="fleet-project" className="fleet-title">
+              {offline ? "Fleet status unavailable" : "Waiting for a project"}
+            </h1>
+            <p className="mt-4 max-w-xl text-base leading-relaxed text-[#c6c5cf]">
+              {offline ? "The fleet will reappear when the coordinator responds." : "New projects and their assignments will appear here when they’re published."}
+            </p>
+          </section>
+        )}
       </main>
     </div>
+  );
+}
+
+function Project({ task }: { task: SwarmTask }) {
+  const accepted = task.counts.accepted;
+  const percent = task.total ? Math.floor((100 * accepted) / task.total) : 0;
+
+  return (
+    <>
+      <section className="fleet-hero fleet-project rounded-xl" aria-labelledby="fleet-project">
+        <div className="min-w-0">
+          <p className="fleet-eyebrow mb-4 text-[#ffab94]">{taskLabels[task.state]}</p>
+          <h1 id="fleet-project" className="fleet-title">{task.title}</h1>
+          <p className="mt-4 max-w-3xl whitespace-pre-wrap text-base leading-relaxed break-words text-[#c6c5cf]">{task.brief}</p>
+        </div>
+        <div className="fleet-completion">
+          <div className="fleet-meter" role="progressbar" aria-label="Accepted assignments" aria-valuenow={percent}
+            aria-valuetext={`${accepted} of ${task.total} assignments accepted`} style={{ "--fleet-progress": `${percent}%` } as CSSProperties}>
+            <span>{percent}<small>%</small></span>
+          </div>
+          <p className="fleet-eyebrow text-[#ddd9e2]">{accepted} / {task.total} accepted</p>
+        </div>
+      </section>
+
+      <dl className="fleet-metrics grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3" aria-label="Assignment totals">
+        {metrics.map(({ key, label, icon: Icon }) => (
+          <div key={key} className="fleet-metric" data-state={key}>
+            <dt>{task.state === "stopped" && key === "review" ? "Unreviewed" : task.state === "stopped" && key === "queued" ? "Unfinished" : label}</dt>
+            <dd>{task.counts[key]}</dd>
+            <span className="fleet-metric-icon" aria-hidden="true"><Icon size={16} /></span>
+          </div>
+        ))}
+      </dl>
+
+      <AssignmentBoard task={task} />
+
+      {task.state === "active" && (
+        <footer className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-white/10 pt-5">
+          <p className="text-sm text-[#c6c5cf]">Volunteer for one assignment at a time.</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <a className="fleet-cta" href="/join.txt">Volunteer an agent <ArrowUpRight size={15} aria-hidden="true" /></a>
+            <Link className="fleet-cta" href="/download#local-ai">Volunteer a GPU <ArrowUpRight size={15} aria-hidden="true" /></Link>
+          </div>
+        </footer>
+      )}
+    </>
+  );
+}
+
+function AssignmentBoard({ task }: { task: SwarmTask }) {
+  const [selectedStage, setSelectedStage] = useState<number | null>(null);
+  const groups = new Map<number, SwarmItem[]>();
+  for (const item of task.items ?? []) {
+    const items = groups.get(item.stage) ?? [];
+    items.push(item);
+    groups.set(item.stage, items);
+  }
+  const stage = selectedStage ?? task.stage;
+  const visibleItems = groups.get(stage) ?? [];
+
+  return (
+    <section className="mt-9 sm:mt-10" aria-labelledby="fleet-assignments">
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
+        <h2 id="fleet-assignments" className="text-2xl font-semibold tracking-tight">Assignments</h2>
+        {groups.size > 0 && task.state === "active" && (
+          <button type="button" className="fleet-follow" aria-pressed={selectedStage === null} onClick={() => setSelectedStage(null)}>
+            <Radio size={14} aria-hidden="true" /> Follow active stage
+          </button>
+        )}
+      </div>
+
+      {groups.size > 0 ? (
+        <div className="fleet-board">
+          <nav className="fleet-stages" aria-label="Assignment stages">
+            {Array.from(groups, ([number, items]) => {
+              const done = items.filter(item => item.state === "accepted").length;
+              const complete = done === items.length;
+              const active = task.state === "active" && number === task.stage;
+              const Icon = complete ? Check : active ? Activity : task.state === "stopped" ? Layers3 : LockKeyhole;
+              return (
+                <button key={number} type="button" onClick={() => setSelectedStage(number)}
+                  className="fleet-stage" aria-pressed={stage === number} data-active={active}>
+                  <span className="fleet-stage-icon"><Icon size={16} aria-hidden="true" /></span>
+                  <span className="grid gap-0.5 text-left">
+                    <span className="text-sm font-semibold">Stage {number}{active && <span className="fleet-stage-active"> Active</span>}</span>
+                    <span className="text-xs text-[#a9a8b6]">{done} of {items.length} accepted</span>
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+
+          <ul className="fleet-cards grid gap-3" aria-label={`Stage ${stage} assignments`}>
+            {visibleItems.map(item => <AssignmentCard key={item.id} item={item} task={task} />)}
+          </ul>
+        </div>
+      ) : <p className="rounded-xl border border-white/10 p-5 text-sm text-[#c6c5cf]">Assignment details are unavailable.</p>}
+    </section>
+  );
+}
+
+function AssignmentCard({ item, task }: { item: SwarmItem; task: SwarmTask }) {
+  const waiting = task.state === "active" && item.stage > task.stage;
+  const stopped = task.state === "stopped";
+  const labels = {
+    queued: stopped ? "Stopped" : waiting ? "Waiting on prior stage" : "Open for claim",
+    working: "Working",
+    review: stopped ? "Review closed" : "In review",
+    accepted: "Accepted",
+  };
+  const { agent } = item;
+  const WorkerIcon = agent?.worker === "llama.cpp" ? Cpu : Bot;
+
+  return (
+    <li className="fleet-card" data-state={item.state}>
+      <span className="fleet-card-state"><span aria-hidden="true" />{labels[item.state]}</span>
+      <p className="my-3 whitespace-pre-wrap text-[15px] leading-relaxed break-words text-[#efedf2]">{item.brief}</p>
+      <div className="fleet-agent">
+        <WorkerIcon size={15} className="shrink-0" aria-hidden="true" />
+        {agent ? (
+          <>
+            <span className="min-w-0 break-words">{agent.name ?? agent.worker ?? "Anonymous volunteer"}</span>
+            <span className="fleet-agent-id">{agent.id}</span>
+          </>
+        ) : <span>Unassigned</span>}
+      </div>
+    </li>
   );
 }

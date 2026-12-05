@@ -172,6 +172,10 @@ const MIGRATIONS = [
   `
   ALTER TABLE swarm_items ADD COLUMN local_ok INTEGER NOT NULL DEFAULT 0 CHECK(local_ok IN (0,1));
   `,
+  `
+  ALTER TABLE swarm_attempts ADD COLUMN worker TEXT;
+  ALTER TABLE swarm_attempts ADD COLUMN agent_name TEXT;
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
