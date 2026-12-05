@@ -39,6 +39,7 @@
   isolation: isolate;
 }
 .jj #hero.panel { padding-top: calc(var(--jj-gutter) + 84px); }
+.jj #honest.panel { min-height: auto; padding-top: clamp(48px, 8vmin, 96px); padding-bottom: clamp(48px, 8vmin, 96px); }
 .jj .panel::before {
   content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
   background-image: linear-gradient(var(--jj-grid) 1px, transparent 1px), linear-gradient(90deg, var(--jj-grid) 1px, transparent 1px);
@@ -308,9 +309,9 @@
 .jj .limit .n { font-family: var(--jj-mono); color: var(--jj-accent); font-weight: 600; font-size: clamp(13px, 1.6vmin, 20px); padding-top: .2em; }
 .jj .limit h3 { margin: 0 0 .3em; font-family: var(--jj-display); font-size: clamp(18px, 2.6vmin, 38px); letter-spacing: -.03em; line-height: 1.1; }
 .jj .limit p { margin: 0; color: var(--jj-muted); font-size: clamp(13px, 1.6vmin, 20px); grid-column: 2; }
-.jj .signoff { display: grid; gap: clamp(14px, 2.4vmin, 32px); justify-items: start; }
-.jj .signoff svg.big { width: clamp(72px, 13vmin, 200px); height: auto; filter: drop-shadow(0 20px 50px var(--jj-glow)); }
-.jj .signoff .tagline { font-family: var(--jj-display); font-weight: 800; letter-spacing: -.045em; font-size: clamp(30px, 6vmin, 104px); line-height: .95; margin: 0; }
+.jj .signoff { display: grid; gap: clamp(12px, 1.8vmin, 22px); justify-items: start; }
+.jj .signoff svg.big { width: clamp(52px, 8vmin, 110px); height: auto; filter: drop-shadow(0 20px 50px var(--jj-glow)); }
+.jj .signoff .tagline { font-family: var(--jj-display); font-weight: 800; letter-spacing: -.045em; font-size: clamp(26px, 4.2vmin, 64px); line-height: .95; margin: 0; }
 .jj .badge { display: inline-flex; gap: .7em; align-items: center; font-family: var(--jj-mono); font-size: clamp(12px, 1.6vmin, 20px); border: 1px solid var(--jj-accent); color: var(--jj-accent); padding: .5em 1em; border-radius: 999px; }
 .jj .badge i { width: .6em; height: .6em; border-radius: 50%; background: var(--jj-accent); animation: jj-pulse 1.6s infinite; }
 @keyframes jj-pulse { 50% { box-shadow: 0 0 0 6px var(--jj-glow); } }
