@@ -376,8 +376,8 @@ export function JobJourney() {
               Rent it out while you&apos;re away. Every job is <strong>signed</strong>, checked at <strong>five gates</strong>, and wiped from RAM as soon as it finishes.
             </p>
             <div className="hero-actions">
-              <a className="btn" href="#gates">Follow one job <span className="arrow">↓</span></a>
-              <Link className="btn ghost" href="/marketplace">Explore the marketplace</Link>
+              <Link className="btn" href="/marketplace">Open marketplace <span className="arrow">→</span></Link>
+              <Link className="btn ghost" href="/swarm">View fleet</Link>
             </div>
             <div className="stats">
               <div className="stat"><b>$0.50</b><span>GPU rate per hour</span></div>
