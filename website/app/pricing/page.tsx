@@ -11,7 +11,6 @@ export default function PricingPage() {
         { title: "Escrow up front", description: "When a host accepts a job, its maximum time-limit cost is held from your available credits so nothing overdraws." },
         { title: "Metered settlement", description: "When the job ends or you cancel a running job, only the runtime used is charged and the remainder is released." },
         { title: "$0 on host faults", description: "If a host declines, lets an offer expire, fails to report, or is quarantined, the entire hold returns to your balance." },
-        { title: "Alpha credits", description: "Card checkout is disabled during alpha; operators grant prepaid credits directly to signed-in accounts." },
       ]}
     />
   );

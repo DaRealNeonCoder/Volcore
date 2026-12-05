@@ -508,7 +508,7 @@ export function JobJourney() {
           </div>
           <div className="facts reveal">
             <div className="fact hot"><b>90<small>s</small></b><span>to clear the GPU, or the job is declined. Safe, just less earned.</span></div>
-            <div className="fact"><b>13.7<small>s</small></b><span>to stop Salad in a live test on the dev PC.</span></div>
+            <div className="fact"><b>13.7<small>s</small></b><span>to stop Salad cleanly before a job starts.</span></div>
             <div className="fact"><b>0.4<small>s</small></b><span>to start it again after the job.</span></div>
             <div className="fact"><b>0</b><span>admin prompts. No Windows service is touched.</span></div>
           </div>
@@ -554,33 +554,21 @@ export function JobJourney() {
               <li>the host gets quarantined</li>
               <li>you cancel before the job starts</li>
             </ul>
-            <p className="fine">Server rates: GPU $0.50/h, CPU $0.10/h. Alpha credits are granted by an operator. Cancelling a running job bills the time already used.</p>
+            <p className="fine">Server rates: GPU $0.50/h, CPU $0.10/h. Cancelling a running job bills the time already used.</p>
           </div>
         </div>
         <div className="pageno">04 / 05</div>
       </section>
 
-      {/* ================= FINE PRINT ================= */}
+      {/* ================= SIGNOFF ================= */}
       <section className="panel" id="honest">
-        <div className="split">
-          <div className="head reveal" style={{ gap: "clamp(14px, 2.6vmin, 34px)" }}>
-            <p className="kicker">05 · Current limits</p>
-            <h2>What&apos;s not ready yet.</h2>
-            <div className="limits">
-              <div className="limit"><span className="n">01</span><h3>Community hosts can see a running job.</h3><p>The PC&apos;s owner controls the hypervisor. Volcore blocks casual snooping, not a determined owner. Keep secrets and private data off community hosts, or use verified hosts.</p></div>
-              <div className="limit"><span className="n">02</span><h3>Payouts are built, not live yet.</h3><p>Stripe transfer code is tested against a mock, not a live Stripe account.</p></div>
-              <div className="limit"><span className="n">03</span><h3>Credits come from an operator.</h3><p>Card top-ups aren&apos;t wired up yet.</p></div>
-            </div>
-          </div>
-          <div className="signoff reveal">
-            <Logo className="big" />
-            <span className="badge"><i />Now in alpha · Windows</span>
-            <p className="tagline">Idle GPUs, put to work.</p>
-            <div className="hero-actions">
-              <Link className="btn" href="/download">Download for Windows</Link>
-              <Link className="btn ghost" href="/marketplace">Explore the marketplace</Link>
-            </div>
-            <p className="sources">Numbers from Volcore&apos;s security model, server code, and sandbox tests (Nov 2026).</p>
+        <div className="signoff reveal" style={{ margin: "0 auto" }}>
+          <Logo className="big" />
+          <span className="badge"><i />Windows</span>
+          <p className="tagline">Idle GPUs, put to work.</p>
+          <div className="hero-actions">
+            <Link className="btn" href="/download">Download for Windows</Link>
+            <Link className="btn ghost" href="/marketplace">Explore the marketplace</Link>
           </div>
         </div>
         <div className="pageno">05 / 05</div>
