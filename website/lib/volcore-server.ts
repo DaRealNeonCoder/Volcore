@@ -1,5 +1,6 @@
 import { headers } from "next/headers";
 import { NextResponse } from "next/server";
+import { verifyApiKey } from "@/lib/api-key";
 import { auth } from "@/lib/auth";
 import type { LiveHost } from "@/lib/renter-api";
 
@@ -94,10 +95,12 @@ export async function renterDownload(renterId: string, path: string): Promise<Re
   return response;
 }
 
-/** Wraps a renter route: checks the session, then runs the handler and maps errors to JSON. */
+/** Wraps a renter route: checks API key or session, then runs the handler and maps errors to JSON. */
 export async function withRenter(handler: (renterId: string) => Promise<unknown>, status = 200): Promise<NextResponse> {
-  const renterId = await currentRenterId();
-  if (!renterId) return NextResponse.json({ error: "Sign in to use compute." }, { status: 401 });
+  const authHeader = (await headers()).get("authorization") ?? "";
+  const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  const renterId = (bearer ? verifyApiKey(bearer) : null) ?? (await currentRenterId());
+  if (!renterId) return NextResponse.json({ error: "Sign in or pass a valid Bearer API key." }, { status: 401 });
   try {
     return NextResponse.json(await handler(renterId), { status, headers: { "Cache-Control": "no-store" } });
   } catch (error) {
