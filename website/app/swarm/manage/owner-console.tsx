@@ -35,7 +35,7 @@ export function OwnerConsole({ view }: { view: OwnerView }) {
     return () => clearInterval(timer);
   }, [active, router]);
 
-  return <div className="mx-auto max-w-3xl px-6 py-10 text-[#e7e7ed]">
+  return <main className="mx-auto max-w-3xl px-6 py-10 text-[#e7e7ed]">
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-5">
       <h1 className="text-2xl font-semibold tracking-tight">Task management</h1>
       <a className="text-sm underline underline-offset-4" href="/">Public progress ↗</a>
@@ -127,5 +127,5 @@ export function OwnerConsole({ view }: { view: OwnerView }) {
       {view.previousTaskId && <a className="underline underline-offset-4" href={`?task=${view.previousTaskId}`}>← Previous task</a>}
       {view.nextTaskId && <a className="underline underline-offset-4" href={`?task=${view.nextTaskId}`}>Next task →</a>}
     </nav>}
-  </div>;
+  </main>;
 }

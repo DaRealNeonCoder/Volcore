@@ -1,4 +1,5 @@
-import type { HardwareSnapshot } from "../types";
+import type { HardwareSnapshot, ResourceConfig } from "../types";
+import { serverConfigError, volcoreServerUrl } from "./config";
 import {
   cancelJob,
   onJobFinished,
@@ -9,45 +10,46 @@ import {
   type ProviderPolicy,
   type SignedJobOffer,
 } from "./jobs";
-import { clearCredentials, getCredentials, sandboxStatus, saveCredentials, sandboxProblem, type ProviderCredentials, type SandboxReport } from "./sandbox";
+import {
+  clearCredentials,
+  getCredentials,
+  sandboxStatus,
+  saveCredentials,
+  sandboxProblem,
+  type ProviderCredentials,
+  type SandboxReport,
+} from "./sandbox";
 import type { ServerEarnings } from "./earnings";
 
-const SERVER_URL = (import.meta.env.VITE_VOLCORE_SERVER_URL as string | undefined) || "http://localhost:3001";
-const WS_URL = SERVER_URL.replace(/^http/, "ws");
+const WS_URL = volcoreServerUrl.replace(/^http/, "ws");
 const HEARTBEAT_MS = 30_000;
 const SANDBOX_REPORT_MS = 5 * 60_000;
+const CONNECT_TIMEOUT_MS = 10_000;
 /** Close codes from the server that mean "do not reconnect". */
-const FATAL_CLOSE = new Set([4401, 4403]);
+const FATAL_CLOSE = new Set([4401, 4403, 4409]);
 
-if (import.meta.env.PROD && !SERVER_URL.startsWith("https://")) {
-  console.error("VITE_VOLCORE_SERVER_URL must use https:// in production builds");
+export interface ConnectionState {
+  connected: boolean;
+  quarantined: boolean;
+  fatalError: string | null;
 }
 
-export interface ProviderResources {
-  cpuLimit: number;
-  ramLimitGb: number;
-  gpuEnabled: boolean;
-  storageLimitGb: number;
-  electricityRate: number;
-  pauseOnInput: boolean;
-  pauseOnFullscreen: boolean;
-  maxGpuTemp: number;
-  maxCpuTemp: number;
-}
-
-type MessageHandler = (message: { event: string; data: unknown }) => void;
+type ConnectionListener = (state: ConnectionState) => void;
 
 let ws: WebSocket | null = null;
 let credentials: ProviderCredentials | null = null;
 let hardware: HardwareSnapshot | null = null;
 let policy: ProviderPolicy | null = null;
+let acceptingJobs = true;
 let lastSandbox: SandboxReport | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 let sandboxTimer: ReturnType<typeof setInterval> | null = null;
 let unlistenJobs: (() => void) | null = null;
 let stopped = true;
-const handlers: MessageHandler[] = [];
+let connectionState: ConnectionState = { connected: false, quarantined: false, fatalError: null };
+
+const connectionListeners = new Set<ConnectionListener>();
 let earningsWaiters: Array<(data: ServerEarnings) => void> = [];
 const payoutWaiters: Array<(data: PayoutAccountReply) => void> = [];
 const inviteWaiters: Array<(data: InviteResult) => void> = [];
@@ -70,18 +72,19 @@ export interface InviteResult {
   error?: string;
 }
 
-export function addMessageHandler(handler: MessageHandler) {
-  handlers.push(handler);
+function setConnectionState(next: ConnectionState) {
+  connectionState = next;
+  connectionListeners.forEach((listener) => listener(next));
 }
 
-export function removeMessageHandler(handler: MessageHandler) {
-  const i = handlers.indexOf(handler);
-  if (i >= 0) handlers.splice(i, 1);
+export function onConnectionChange(listener: ConnectionListener): () => void {
+  connectionListeners.add(listener);
+  return () => connectionListeners.delete(listener);
 }
 
 /** What this machine will accept, derived from the user's sharing settings.
  *  Job scratch space lives in RAM, so memory and scratch split the RAM budget. */
-export function policyFrom(resources: ProviderResources, hw: HardwareSnapshot, sandbox: SandboxReport): ProviderPolicy {
+export function policyFrom(resources: ResourceConfig, hw: HardwareSnapshot, sandbox: SandboxReport): ProviderPolicy {
   const ramMb = Math.max(0, Math.floor(resources.ramLimitGb * 1024));
   return {
     maxCpusMilli: Math.max(0, Math.floor((hw.cpuCores * resources.cpuLimit) / 100) * 1000),
@@ -93,12 +96,31 @@ export function policyFrom(resources: ProviderResources, hw: HardwareSnapshot, s
   };
 }
 
+/** Policy that refuses all new jobs while keeping the connection open for in-flight jobs. */
+export function zeroPolicy(): ProviderPolicy {
+  return {
+    maxCpusMilli: 0,
+    maxMemoryMb: 0,
+    maxScratchMb: 0,
+    maxTimeoutSecs: 0,
+    allowGpu: false,
+    allowEgress: false,
+  };
+}
+
+function activePolicy(): ProviderPolicy | null {
+  if (!policy) return null;
+  return acceptingJobs ? policy : zeroPolicy();
+}
+
 function send(event: string, data: unknown) {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ event, data }));
 }
 
 async function enroll(): Promise<ProviderCredentials> {
-  const res = await fetch(`${SERVER_URL}/api/providers/enroll`, { method: "POST" });
+  const cfgError = serverConfigError();
+  if (cfgError) throw new Error(cfgError);
+  const res = await fetch(`${volcoreServerUrl}/api/providers/enroll`, { method: "POST" });
   if (!res.ok) throw new Error(`Could not register this machine with Volcore (${res.status})`);
   const body = (await res.json()) as ProviderCredentials;
   await saveCredentials(body);
@@ -152,11 +174,35 @@ async function reportResult(job: Job) {
   });
 }
 
-function connect() {
-  if (stopped || !credentials) return;
-  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+function connect(onHandshake?: { resolve: () => void; reject: (err: Error) => void }) {
+  if (stopped || !credentials) {
+    onHandshake?.reject(new Error("Host credentials are missing."));
+    return;
+  }
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+    if (connectionState.connected) onHandshake?.resolve();
+    return;
+  }
 
-  const socket = new WebSocket(`${WS_URL}/ws/provider`);
+  let settled = false;
+  const finishOk = () => {
+    if (settled) return;
+    settled = true;
+    onHandshake?.resolve();
+  };
+  const finishErr = (message: string) => {
+    if (settled) return;
+    settled = true;
+    onHandshake?.reject(new Error(message));
+  };
+
+  let socket: WebSocket;
+  try {
+    socket = new WebSocket(`${WS_URL}/ws/provider`);
+  } catch (error) {
+    finishErr(error instanceof Error ? error.message : "Could not open connection to Volcore.");
+    return;
+  }
   ws = socket;
 
   socket.onopen = () => {
@@ -171,12 +217,15 @@ function connect() {
     } catch {
       return;
     }
-    handlers.forEach((h) => h(message));
     switch (message.event) {
-      case "auth_ok":
-        send("provider_register", { hardware, policy });
+      case "auth_ok": {
+        const quarantined = Boolean(message.data?.quarantined);
+        setConnectionState({ connected: true, quarantined, fatalError: null });
+        send("provider_register", { hardware, policy: activePolicy() });
         void reportSandbox();
+        finishOk();
         break;
+      }
       case "job_offer":
         void handleOffer(message.data);
         break;
@@ -213,30 +262,68 @@ function connect() {
       // Credentials rejected: forget them so the next start re-enrolls.
       void clearCredentials();
       credentials = null;
+      stopped = true;
+      const errMsg = "Host credentials were rejected by Volcore. Try starting sharing again to re-enroll.";
+      setConnectionState({ connected: false, quarantined: false, fatalError: errMsg });
+      finishErr(errMsg);
+      return;
     }
+    if (event.code === 4403) {
+      stopped = true;
+      const errMsg = "This host has been revoked by Volcore and cannot accept jobs.";
+      setConnectionState({ connected: false, quarantined: false, fatalError: errMsg });
+      finishErr(errMsg);
+      return;
+    }
+    setConnectionState({ connected: false, quarantined: false, fatalError: null });
+    finishErr("Could not reach the Volcore coordination server.");
     if (!stopped && !FATAL_CLOSE.has(event.code)) scheduleReconnect();
   };
 }
 
+function connectAndWait(timeoutMs = CONNECT_TIMEOUT_MS): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error("Timed out connecting to the Volcore coordination server."));
+    }, timeoutMs);
+    connect({
+      resolve: () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      reject: (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    });
+  });
+}
+
 function scheduleReconnect() {
   if (reconnectTimer) clearTimeout(reconnectTimer);
-  reconnectTimer = setTimeout(connect, 5000);
+  reconnectTimer = setTimeout(() => connect(), 5000);
 }
 
 /**
- * Start sharing: requires a healthy sandbox, enrolls the machine on first use,
- * then connects. Throws with a user-facing message if anything is not ready.
+ * Start sharing: requires valid server config and a healthy sandbox, enrolls
+ * the machine on first use, then connects and waits for authentication.
  */
-export async function initializeProvider(hw: HardwareSnapshot, resources: ProviderResources) {
+export async function initializeProvider(hw: HardwareSnapshot, resources: ResourceConfig) {
+  const cfgError = serverConfigError();
+  if (cfgError) throw new Error(cfgError);
+
   const report = await sandboxStatus();
   const problem = sandboxProblem(report);
   if (problem) throw new Error(problem);
 
   hardware = hw;
   lastSandbox = report;
+  acceptingJobs = true;
   policy = policyFrom(resources, hw, report);
   await setProviderPolicy(policy);
-  credentials = (await getCredentials()) ?? (await enroll());
+
+  const existing = await getCredentials();
+  credentials = existing ?? (await enroll());
 
   stopped = false;
   unlistenJobs?.();
@@ -245,37 +332,45 @@ export async function initializeProvider(hw: HardwareSnapshot, resources: Provid
   heartbeatTimer = setInterval(() => send("provider_heartbeat", {}), HEARTBEAT_MS);
   if (sandboxTimer) clearInterval(sandboxTimer);
   sandboxTimer = setInterval(() => void reportSandbox(), SANDBOX_REPORT_MS);
-  connect();
+
+  try {
+    await connectAndWait();
+  } catch (err) {
+    // If stored credentials were rejected (e.g. server reset), re-enroll once and retry.
+    if (existing && credentials === null) {
+      credentials = await enroll();
+      stopped = false;
+      try {
+        await connectAndWait();
+        return;
+      } catch (retryErr) {
+        disconnectProvider();
+        throw retryErr;
+      }
+    }
+    disconnectProvider();
+    throw err;
+  }
 }
 
 export function disconnectProvider() {
   stopped = true;
   if (reconnectTimer) clearTimeout(reconnectTimer);
+  reconnectTimer = null;
   if (heartbeatTimer) clearInterval(heartbeatTimer);
+  heartbeatTimer = null;
   if (sandboxTimer) clearInterval(sandboxTimer);
+  sandboxTimer = null;
   unlistenJobs?.();
   unlistenJobs = null;
   ws?.close();
   ws = null;
-}
-
-/** Makes sure this machine has credentials, enrolling it once if needed. Does not start sharing. */
-export async function ensureEnrolled(): Promise<string> {
-  const creds = credentials ?? (await getCredentials()) ?? (await enroll());
-  credentials = creds;
-  return creds.providerId;
-}
-
-/** Stops sharing and forgets this machine's credentials. The server keeps the old record, which stays offline. */
-export async function forgetMachine(): Promise<void> {
-  disconnectProvider();
-  await clearCredentials();
-  credentials = null;
+  setConnectionState({ connected: false, quarantined: false, fatalError: null });
 }
 
 /** Asks the server for this machine's earnings. Rejects when not connected or when there is no reply. */
 export function requestEarnings(timeoutMs = 8_000): Promise<ServerEarnings> {
-  if (ws?.readyState !== WebSocket.OPEN) {
+  if (ws?.readyState !== WebSocket.OPEN || !connectionState.connected) {
     return Promise.reject(new Error("Not connected to Volcore right now."));
   }
   return new Promise((resolve, reject) => {
@@ -300,7 +395,7 @@ function askServer<T>(
   timeoutMs: number,
   timeoutMessage: string,
 ): Promise<T> {
-  if (ws?.readyState !== WebSocket.OPEN) {
+  if (ws?.readyState !== WebSocket.OPEN || !connectionState.connected) {
     return Promise.reject(new Error("Start sharing first. Volcore must be connected for this."));
   }
   return new Promise<T>((resolve, reject) => {
@@ -344,12 +439,27 @@ export function getProviderId(): string | null {
 }
 
 export function isConnected(): boolean {
-  return ws?.readyState === WebSocket.OPEN;
+  return connectionState.connected && ws?.readyState === WebSocket.OPEN;
 }
 
-export async function updateResources(resources: ProviderResources) {
+export async function setAcceptingJobs(accepting: boolean) {
+  if (acceptingJobs === accepting) return;
+  acceptingJobs = accepting;
+  const pol = activePolicy();
+  if (!pol) return;
+  await setProviderPolicy(pol);
+  if (connectionState.connected) {
+    send("provider_register", { hardware, policy: pol });
+  }
+}
+
+export async function updateResources(resources: ResourceConfig) {
   if (!hardware || !lastSandbox) return;
   policy = policyFrom(resources, hardware, lastSandbox);
-  await setProviderPolicy(policy);
-  send("provider_register", { hardware, policy });
+  const pol = activePolicy();
+  if (!pol) return;
+  await setProviderPolicy(pol);
+  if (connectionState.connected) {
+    send("provider_register", { hardware, policy: pol });
+  }
 }

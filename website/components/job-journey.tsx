@@ -58,10 +58,10 @@ const SCENARIOS: { id: Scenario; key: string; label: string }[] = [
 
 const GATES = [
   ["Signature", "Ed25519, checked against keys built into the app."],
-  ["Manifest", "Strict allow-lists, digest-pinned image, offer under 10 min old."],
-  ["Host limits", "Your CPU, RAM, GPU and network caps. Too big is declined, never squeezed."],
-  ["Replay", "Each job id runs once. A copy of an old offer goes nowhere."],
-  ["VM integrity", "SHA-256 of every security file must match this app build."],
+  ["Manifest", "Allowed runtimes only, digest-pinned image, offer under 10 min old."],
+  ["Host limits", "Your CPU, RAM, GPU, and network caps. If a job asks for more, it's declined."],
+  ["Replay", "Each job ID runs once. Old offers are rejected."],
+  ["VM integrity", "SHA-256 of every security file must match this build."],
 ];
 
 const FAIL_AT: Record<Scenario, number> = { honest: -1, forged: 0, unpinned: 1, big: 2, replay: 3, tamper: 4 };
@@ -216,6 +216,10 @@ export function JobJourney() {
     };
     $$("#scenarios .chip").forEach((c) => on(c, "click", () => { void run(c.dataset.s as Scenario); }));
     on(window, "resize", layoutRail);
+    const ro = new ResizeObserver(() => layoutRail());
+    ro.observe(track);
+    observers.push(ro as unknown as IntersectionObserver);
+    cleanups.push(() => ro.disconnect());
     layoutRail();
     document.fonts?.ready.then(() => { if (alive) layoutRail(); });
     let gatesStarted = false;
@@ -342,10 +346,10 @@ export function JobJourney() {
       <section className="panel" id="hero">
         <div className="split">
           <div className="hero-copy reveal">
-            <p className="kicker">Volcore · open compute marketplace</p>
+            <p className="kicker">Volcore · compute marketplace</p>
             <h1>Your GPU <mark>sleeps</mark> when you do.</h1>
             <p className="lede">
-              Volcore rents it out while you&apos;re not using it. Each job is <strong>signed</strong>, checked at <strong>five gates</strong>, and run in a <strong>sealed box</strong> that forgets everything when it ends.
+              Rent it out while you&apos;re away. Every job is <strong>signed</strong>, checked at <strong>five gates</strong>, and wiped from RAM as soon as it finishes.
             </p>
             <div className="hero-actions">
               <a className="btn" href="#gates">Follow one job <span className="arrow">↓</span></a>
@@ -387,7 +391,7 @@ export function JobJourney() {
         <div className="head reveal">
           <p className="kicker">01 · The gates</p>
           <h2>Five gates before anything runs.</h2>
-          <p className="lede">A job reaches the sandbox only after it passes every check, in order. Pick a job and send it through.</p>
+          <p className="lede">A job has to pass all five checks in order before it can run. Pick one to test:</p>
         </div>
         <div className="chips reveal" id="scenarios" role="group" aria-label="Job to send">
           {SCENARIOS.map((s) => (
@@ -401,7 +405,7 @@ export function JobJourney() {
           {GATES.map(([name, detail], i) => (
             <div className="gate" key={name}><div className="dot">{i + 1}</div><h3>{name}</h3><p>{detail}</p></div>
           ))}
-          <div className="gate vm"><div className="dot">▶</div><h3>Sandbox</h3><p>Launched with no shell in between. Command travels as a tar stream.</p></div>
+          <div className="gate vm"><div className="dot">▶</div><h3>Sandbox</h3><p>Runs with no shell in between. Commands stream in via tar.</p></div>
           <div className="packet" id="packet" />
         </div>
         <div className="console reveal" id="console" aria-live="polite" />
@@ -412,7 +416,7 @@ export function JobJourney() {
       <section className="panel" id="cage">
         <div className="head reveal">
           <p className="kicker">02 · The sandbox</p>
-          <h2>A box, inside a box, inside your PC.</h2>
+          <h2>Four layers between a job and your PC.</h2>
         </div>
         <div className="split">
           <div className="layers reveal" id="layers">
@@ -432,7 +436,7 @@ export function JobJourney() {
               <div className="term-bar"><i /><i /><i /><span>egress probe · real targets from the e2e suite</span></div>
               <div className="term-body" id="term" />
             </div>
-            <p className="term-note">Network is off by default. Jobs granted egress get the public internet and nothing near you.</p>
+            <p className="term-note">Network is off by default. Even with egress enabled, jobs can only reach the public internet, never your PC or local network.</p>
           </div>
         </div>
         <div className="pageno">02 / 05</div>
@@ -442,8 +446,8 @@ export function JobJourney() {
       <section className="panel" id="handoff">
         <div className="head reveal">
           <p className="kicker">03 · Salad backup · optional</p>
-          <h2>Already on Salad? Volcore cuts in cleanly.</h2>
-          <p className="lede">While no Volcore job is running, your own Salad app keeps the GPU earning. When a job arrives, Volcore closes Salad, waits for the GPU to clear, runs the job, then starts Salad again.</p>
+          <h2>No Volcore job? Salad fills the gap.</h2>
+          <p className="lede">When Volcore has no job for your GPU, it starts your Salad app so the card keeps earning. When a Volcore job arrives, it stops Salad, waits for the GPU to clear, runs the job, then starts Salad again.</p>
         </div>
         <div className="split">
           <div className="chart-wrap reveal">
@@ -492,8 +496,8 @@ export function JobJourney() {
       <section className="panel" id="ledger">
         <div className="head reveal">
           <p className="kicker">04 · Billing</p>
-          <h2>Pay for minutes used. The hold comes back.</h2>
-          <p className="lede">When a host accepts, the job&apos;s maximum cost is held from your credits. When it ends you pay the metered time, never more than the hold.</p>
+          <h2>Pay only for the time a job runs.</h2>
+          <p className="lede">We hold the max job cost when a host accepts, then settle for the actual runtime and release the rest.</p>
         </div>
         <div className="split">
           <div className="calc reveal">
@@ -526,7 +530,7 @@ export function JobJourney() {
               <li>the host gets quarantined</li>
               <li>you cancel before the job starts</li>
             </ul>
-            <p className="fine">Rates on the server today: GPU $0.50/h, CPU $0.10/h. During alpha, credits are granted by an operator. Cancelling a running job charges the time it used.</p>
+            <p className="fine">Server rates: GPU $0.50/h, CPU $0.10/h. Alpha credits are granted by an operator. Cancelling a running job bills the time already used.</p>
           </div>
         </div>
         <div className="pageno">04 / 05</div>
@@ -536,23 +540,23 @@ export function JobJourney() {
       <section className="panel" id="honest">
         <div className="split">
           <div className="head reveal" style={{ gap: "clamp(14px, 2.6vmin, 34px)" }}>
-            <p className="kicker">05 · Fine print, up front</p>
-            <h2>What we won&apos;t pretend.</h2>
+            <p className="kicker">05 · Current limits</p>
+            <h2>What&apos;s not ready yet.</h2>
             <div className="limits">
-              <div className="limit"><span className="n">01</span><h3>Community hosts can see a running job.</h3><p>The PC&apos;s owner controls the hypervisor. Volcore makes snooping hard and catches casual attempts. Don&apos;t send credentials or private data to community hosts. Use verified hosts for sensitive work.</p></div>
-              <div className="limit"><span className="n">02</span><h3>Payouts are built, not live yet.</h3><p>Stripe transfers are tested against a fake Stripe. They haven&apos;t run against a real account.</p></div>
-              <div className="limit"><span className="n">03</span><h3>Credits come from an operator.</h3><p>Card top-ups aren&apos;t built yet.</p></div>
+              <div className="limit"><span className="n">01</span><h3>Community hosts can see a running job.</h3><p>The PC&apos;s owner controls the hypervisor. Volcore blocks casual snooping, not a determined owner. Keep secrets and private data off community hosts, or use verified hosts.</p></div>
+              <div className="limit"><span className="n">02</span><h3>Payouts are built, not live yet.</h3><p>Stripe transfer code is tested against a mock, not a live Stripe account.</p></div>
+              <div className="limit"><span className="n">03</span><h3>Credits come from an operator.</h3><p>Card top-ups aren&apos;t wired up yet.</p></div>
             </div>
           </div>
           <div className="signoff reveal">
             <Logo className="big" />
             <span className="badge"><i />Now in alpha · Windows</span>
-            <p className="tagline">Compute for the work ahead.</p>
+            <p className="tagline">Idle GPUs, put to work.</p>
             <div className="hero-actions">
               <Link className="btn" href="/download">Download for Windows</Link>
               <Link className="btn ghost" href="/marketplace">Explore the marketplace</Link>
             </div>
-            <p className="sources">Figures from Volcore&apos;s security model, server code and end-to-end sandbox tests, November 2026.</p>
+            <p className="sources">Numbers from Volcore&apos;s security model, server code, and sandbox tests (Nov 2026).</p>
           </div>
         </div>
         <div className="pageno">05 / 05</div>

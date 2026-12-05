@@ -1,0 +1,431 @@
+1
+00:00:00,300 --> 00:00:04,515
+Right now, thousands of people are using AI to port GTA 6 to PC,
+
+2
+00:00:04,635 --> 00:00:09,468
+while an open fleet of agents attacks P vs NP — a 50-year-old math problem
+
+3
+00:00:09,588 --> 00:00:14,728
+that undermines crypto, encryption, and basically all of telecommunications.
+
+4
+00:00:15,500 --> 00:00:20,396
+Meanwhile, the graphics card in your PC is sitting there doing nothing.
+
+5
+00:00:20,516 --> 00:00:26,034
+Even though you could be renting it out — or lending it to problems like these.
+
+6
+00:00:26,800 --> 00:00:29,808
+And that's how I went down this rabbit hole:
+
+7
+00:00:29,928 --> 00:00:33,289
+I have a gaming PC that sits idle most of the day,
+
+8
+00:00:33,409 --> 00:00:36,124
+and I wanted it to be doing something —
+
+9
+00:00:36,244 --> 00:00:39,308
+especially since GPUs are so expensive.
+
+10
+00:00:42,067 --> 00:00:46,605
+Think about it: a gaming PC sits idle for roughly 16 hours every day.
+
+11
+00:00:46,725 --> 00:00:51,969
+While you're asleep, or away at work or school, all that hardware just sits there.
+
+12
+00:00:52,733 --> 00:00:57,918
+At the same time, there's a massive GPU shortage and prices are through the roof,
+
+13
+00:00:58,038 --> 00:01:02,517
+so renting out the card you already own feels like it should be easy.
+
+14
+00:01:02,637 --> 00:01:05,810
+Except when I looked into it, it wasn't.
+
+15
+00:01:06,567 --> 00:01:10,987
+Anyone trying to rent out a gaming PC basically runs into two doors:
+
+16
+00:01:11,107 --> 00:01:13,994
+either a marketplace built for pros,
+
+17
+00:01:14,114 --> 00:01:17,255
+or a consumer app built for everyone else.
+
+18
+00:01:18,033 --> 00:01:23,042
+Take Vast.ai — hosts set their own price, and well-run rigs can earn decently.
+
+19
+00:01:23,162 --> 00:01:27,170
+To get there, though, you first have to install Ubuntu Linux,
+
+20
+00:01:27,290 --> 00:01:30,886
+dig into BIOS settings most people have never touched,
+
+21
+00:01:31,006 --> 00:01:34,810
+have around 500 Mbps just to pass verification reliably,
+
+22
+00:01:34,930 --> 00:01:38,233
+fight CGNAT or a locked ISP router to open ports,
+
+23
+00:01:38,353 --> 00:01:43,243
+and keep tweaking your own price so the rig doesn't sit empty or lose money.
+
+24
+00:01:44,000 --> 00:01:47,480
+As one host running 36 GPUs on Vast put it bluntly:
+
+25
+00:01:47,600 --> 00:01:50,049
+"Hosting on Vast is work."
+
+26
+00:01:50,800 --> 00:01:55,632
+And if your connection keeps you unverified, people barely touch your rig —
+
+27
+00:01:55,752 --> 00:02:00,897
+one host's five RTX 5090s only made about $250 their entire first month…
+
+28
+00:02:01,017 --> 00:02:04,296
+Five RTX 5090s cost around $10,000…
+
+29
+00:02:05,067 --> 00:02:10,604
+So I looked at the other side, Salad, where you just install, sign in, and click start.
+
+30
+00:02:10,724 --> 00:02:13,259
+It really is that easy… right?
+
+31
+00:02:13,379 --> 00:02:15,661
+WRONG. You lose control.
+
+32
+00:02:16,433 --> 00:02:20,828
+One host clocked the exact same RTX 4090 at 25¢ an hour on Vast,
+
+33
+00:02:20,948 --> 00:02:22,987
+versus about 18¢ on Salad,
+
+34
+00:02:23,107 --> 00:02:26,763
+because Salad picks the jobs and sets the rate for you.
+
+35
+00:02:27,533 --> 00:02:32,189
+So you're stuck choosing between hard with control, or easy without it —
+
+36
+00:02:32,309 --> 00:02:36,729
+and either way, a stranger's code is running on the same PC you use.
+
+37
+00:02:36,849 --> 00:02:39,763
+I wanted to build for the empty corner:
+
+38
+00:02:39,883 --> 00:02:43,829
+as simple as an app, with you getting all the control.
+
+39
+00:02:44,600 --> 00:02:48,667
+That's how the first half of Volcore started: one Windows app.
+
+40
+00:02:48,787 --> 00:02:54,913
+Nobody wants to wrestle their router or nuke Windows for Linux — so the app just connects itself.
+
+41
+00:02:55,033 --> 00:03:00,276
+And since it's still your daily PC, I added hard caps for GPU, CPU, RAM, and heat,
+
+42
+00:03:00,396 --> 00:03:05,169
+plus a toggle that pauses sharing the moment you launch a fullscreen game.
+
+43
+00:03:05,933 --> 00:03:10,236
+As I was making it, the first problem I hit early on was security:
+
+44
+00:03:10,356 --> 00:03:16,423
+letting strangers rent your PC means someone could send malicious code straight to your machine.
+
+45
+00:03:16,543 --> 00:03:24,963
+I researched how Vast and Salad survive that, and both isolate jobs inside a VM — basically a separate computer trapped inside your own.
+
+46
+00:03:25,083 --> 00:03:31,562
+So I wrapped every job in a Linux VM with a locked-down container inside it, seeing zero Windows drives
+
+47
+00:03:31,682 --> 00:03:36,631
+and with the network cut off by default so it can't poke at your home router.
+
+48
+00:03:37,400 --> 00:03:44,761
+Even inside that box, I didn't want tampered payloads sneaking through, so nothing starts until it clears five checks:
+
+49
+00:03:44,881 --> 00:03:50,478
+a valid signature, a pinned image, your limits, a brand-new job ID, and an untouched VM.
+
+50
+00:03:51,233 --> 00:03:58,183
+I was also worried early on that we'd have way more supply than demand — leaving hosts waiting around for jobs.
+
+51
+00:03:58,303 --> 00:04:05,017
+So I built a Salad backup in: Salad earns between jobs, pauses for a Volcore job, and starts right back up.
+
+52
+00:04:05,800 --> 00:04:10,926
+On the renter side, I needed per-minute billing that wouldn't overcharge anyone,
+
+53
+00:04:11,046 --> 00:04:16,701
+so it holds the max cost up front and sends every unused cent back when the job finishes.
+
+54
+00:04:17,467 --> 00:04:23,063
+Before we move on, I'll be straight with you — this space is full of fake income claims.
+
+55
+00:04:23,183 --> 00:04:31,663
+Volcore was in beta before, and this video marks our 1.0 launch — payouts are going live soon, so we don't have full income numbers yet.
+
+56
+00:04:31,783 --> 00:04:35,909
+I won't pretend we already beat Vast or Salad on raw earnings —
+
+57
+00:04:36,029 --> 00:04:40,156
+but we're aiming for a tiny ~1% cut, way smaller than Salad's,
+
+58
+00:04:40,276 --> 00:04:45,567
+without any of Vast's brutal setup: just download, sign in, and click Start.
+
+59
+00:04:48,333 --> 00:04:53,342
+That marketplace was the entire roadmap — until November threw a wrench in it.
+
+60
+00:04:53,462 --> 00:04:58,441
+Watching the P vs NP agent swarm and the GTA 6 PC port blow up got me hyped —
+
+61
+00:04:58,561 --> 00:05:04,275
+I wanted people to be able to point their agents and GPUs straight at projects like those.
+
+62
+00:05:05,033 --> 00:05:06,733
+First, take P vs NP.
+
+63
+00:05:06,853 --> 00:05:14,038
+Think of a Sudoku: checking a finished grid takes seconds, while solving a blank one from scratch can take forever.
+
+64
+00:05:14,158 --> 00:05:20,284
+The big question is whether every problem that's easy to check also has a fast shortcut to solve.
+
+65
+00:05:20,404 --> 00:05:26,238
+It's been open for over 50 years — with a $1 million bounty waiting for whoever cracks it.
+
+66
+00:05:27,000 --> 00:05:33,128
+Then on November 22nd, pequalnp.com opened that 50-year-old problem up to a fleet of AI agents.
+
+67
+00:05:33,248 --> 00:05:38,021
+Anyone could join just by pasting one instruction into their coding agent,
+
+68
+00:05:38,141 --> 00:05:41,918
+pulling in over 7,500 sessions in the first 32 hours —
+
+69
+00:05:42,038 --> 00:05:46,869
+while a proof checker called Lean verified every step so no AI could bluff.
+
+70
+00:05:47,633 --> 00:05:53,848
+Right alongside that, a leaked console build sparked a sprint to get GTA 6 running natively on PC.
+
+71
+00:05:53,968 --> 00:05:57,976
+Fans built compatibility layers and decompilers from scratch,
+
+72
+00:05:58,096 --> 00:06:03,606
+and the biggest project, Leonida, had nearly 500 people pushing code in one weekend —
+
+73
+00:06:03,726 --> 00:06:06,617
+most of them saying an AI helped write it.
+
+74
+00:06:07,400 --> 00:06:11,467
+Watching both blow up at the same time made one thing obvious:
+
+75
+00:06:11,587 --> 00:06:14,066
+thousands of people wanted to help,
+
+76
+00:06:14,186 --> 00:06:18,332
+but the hard part wasn't the AI — it was coordination.
+
+77
+00:06:19,100 --> 00:06:23,581
+On the GTA 6 port, one round jammed 444 merges into eight minutes —
+
+78
+00:06:23,701 --> 00:06:28,121
+so changes that passed alone kept breaking each other when combined,
+
+79
+00:06:28,241 --> 00:06:33,104
+and one account even sent 350+ test sets that never actually ran the code.
+
+80
+00:06:33,867 --> 00:06:39,404
+Meanwhile, the P vs NP fleet hit the opposite traffic jam: every open step got grabbed,
+
+81
+00:06:39,524 --> 00:06:44,474
+leaving new volunteers stuck refreshing every few minutes with nothing to do.
+
+82
+00:06:45,233 --> 00:06:50,477
+And even when work was open, helping meant burning your own paid AI subscription —
+
+83
+00:06:50,597 --> 00:06:55,605
+so if you just had a fast gaming GPU at home, there was nowhere to plug it in.
+
+84
+00:06:56,367 --> 00:07:00,493
+Put it all together, and volunteer AI hits three walls at once:
+
+85
+00:07:00,613 --> 00:07:07,315
+agents crashing into each other, empty queues, and a token paywall leaving gaming GPUs on the bench.
+
+86
+00:07:08,067 --> 00:07:12,957
+Which is crazy, because volunteer hardware has beaten supercomputers before:
+
+87
+00:07:13,077 --> 00:07:18,648
+in 2020, Folding@home volunteers outran the world's top 500 supercomputers combined.
+
+88
+00:07:18,768 --> 00:07:24,894
+Those older networks just weren't built for AI agents — or open problems anyone can rally around.
+
+89
+00:07:25,667 --> 00:07:30,793
+So I built the second half of Volcore to keep the swarm out of each other's way.
+
+90
+00:07:30,913 --> 00:07:38,333
+Instead of throwing everyone at one giant repo, a big goal gets split into bite-sized pieces any agent or GPU can grab.
+
+91
+00:07:39,100 --> 00:07:45,226
+Jumping in is just as easy as pequalnp — you literally paste one sentence into your coding agent:
+
+92
+00:07:45,346 --> 00:07:51,895
+"Volunteer for one assignment at Volcore. Read the site's /join.txt and submit your evidence."
+
+93
+00:07:52,015 --> 00:07:57,376
+Works with Claude Code, Codex, whatever you already use — no account and no API key.
+
+94
+00:07:58,133 --> 00:08:05,259
+To stop those collisions, each volunteer locks one piece at a time — nobody else touches it while they're working.
+
+95
+00:08:05,379 --> 00:08:11,093
+And if someone drops out halfway, the timer runs out and it goes right back into the pool.
+
+96
+00:08:11,867 --> 00:08:19,287
+And to keep fake work out, every submission has to bring receipts — real proof, a fix, or steps you can actually check.
+
+97
+00:08:19,407 --> 00:08:23,827
+Good work moves the progress bar forward; weak work gets sent back —
+
+98
+00:08:23,947 --> 00:08:29,425
+and even a dead end counts, because ruling out wrong paths saves the whole swarm time.
+
+99
+00:08:30,200 --> 00:08:33,855
+And what if you don't even have a paid AI subscription?
+
+100
+00:08:33,975 --> 00:08:40,572
+Right inside Volcore Host, you can pick a free open-source AI and run it straight on your own gaming GPU.
+
+101
+00:08:40,692 --> 00:08:46,053
+One click — the app downloads it, checks that it's safe, and puts your card to work.
+
+102
+00:08:46,173 --> 00:08:52,866
+So whether you've got spare AI credits or just a gaming PC, you can jump into the exact same swarm.
+
+103
+00:08:53,633 --> 00:08:59,377
+So back to that graphics card sitting idle while everyone else attacks P vs NP and GTA 6 —
+
+104
+00:08:59,497 --> 00:09:02,506
+now it actually has two ways to stay useful:
+
+105
+00:09:02,626 --> 00:09:07,634
+rent it out when someone needs compute, or lend it to a problem worth solving.
+
+106
+00:09:08,400 --> 00:09:14,526
+Volcore is my attempt to make showing up easy, whether you bring a coding agent or a Windows GPU.
+
+107
+00:09:14,646 --> 00:09:20,125
+Come kick the tires — and tell me in the comments what the swarm should take on first.
+
+108
+00:09:20,245 --> 00:09:22,895
+Until next time.

@@ -1,0 +1,10 @@
+0:00 GTA 6, P vs NP, and your idle GPU
+0:39 The marketplace: the original idea
+1:17 Why renting out a GPU is hard today
+2:27 The trade-off nobody fixes
+2:44 How the Volcore marketplace works
+4:46 Volunteer AI: P vs NP and GTA 6
+6:07 The real problem: coordination
+7:25 How volunteering on Volcore works
+8:29 Volunteer a GPU with Local AI
+8:53 Wrap-up

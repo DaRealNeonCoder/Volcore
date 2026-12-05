@@ -1,4 +1,20 @@
 import type { EarningsSnapshot } from "../types";
+import type { PayoutAccountReply } from "./providerClient";
+
+/** Whether payouts can reach this machine, and what the owner must do first. */
+export interface PayoutInfo {
+  supported: boolean;
+  message: string;
+  /** Stripe's hosted onboarding link while the owner still has to finish setting up the account. */
+  actionUrl?: string | null;
+}
+
+export interface EarningTransaction {
+  id: string;
+  description: string;
+  amount: number;
+  status: "estimated" | "finalized";
+}
 
 /** Earnings as the coordination server reports them (`provider_earnings`). USD. */
 export interface ServerEarnings {
@@ -48,16 +64,27 @@ export function toEarningsSnapshot(s: ServerEarnings, now: number = Date.now()):
 }
 
 /** Per-job lines. Only money that has actually been sent is "finalized". */
-export function toEarningTransactions(s: ServerEarnings): Array<{
-  id: string;
-  description: string;
-  amount: number;
-  status: "estimated" | "finalized";
-}> {
+export function toEarningTransactions(s: ServerEarnings): EarningTransaction[] {
   return s.entries.map((e) => ({
     id: e.jobId,
     description: `Job ${e.jobId.slice(0, 8)}`,
     amount: e.amount,
     status: e.status === "paid" ? "finalized" : "estimated",
   }));
+}
+
+/** Turns the server's payout-account answer into what the Earnings page shows. */
+export function payoutInfoFrom(reply: PayoutAccountReply): PayoutInfo {
+  switch (reply.status) {
+    case "ready":
+      return { supported: true, message: "Your payout account is set up. Earnings are paid in batches once at least $1 is owed." };
+    case "onboarding":
+      return {
+        supported: false,
+        actionUrl: reply.url,
+        message: "Finish setting up your payout account with Stripe to receive payouts. Copy the link below and open it in your browser.",
+      };
+    default:
+      return { supported: false, message: reply.message };
+  }
 }

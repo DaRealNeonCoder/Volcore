@@ -1,8 +1,9 @@
 """Draft AI voice, word timings and sound effects for the idle-hardware short.
 
-Run from marketing/remotion:  python -I scripts/make_audio_idle.py [line ...]
+Run from marketing/remotion:
+  python -I scripts/make_audio_idle.py [line ...]   voice for the named lines (all if none), then sound effects
+  python -I scripts/make_audio_idle.py sfx          sound effects only; voice and timings are kept
 Writes public/idle/vo/*.wav, public/idle/sfx/*.wav and src/idle/timings.json.
-Name lines to regenerate only those; the others keep their current audio and timing.
 Blueprint: marketing/idle-hardware-short-blueprint.md.
 """
 
@@ -21,6 +22,7 @@ SFX = ROOT / "public" / "idle" / "sfx"
 TIMINGS = ROOT / "src" / "idle" / "timings.json"
 VOICE = "en-US-AndrewMultilingualNeural"
 RATE = "+10%"
+SR = 48000
 
 LINES = {
     "quote": "Sam Altman says the RAM in your PC is a quite terrible use of the world's memory.",
@@ -99,53 +101,192 @@ async def tts_once(name, text):
     return {"duration": words[-1]["end"] if words else 0.0, "words": merge_display(words)}
 
 
+# ---------- sound effects ----------
+# Each one is synthesized here, so there is no licence to clear. The composition places them
+# (src/idle/IdleHardwareV3.tsx, SFX list) and sets their level.
+
+rng = np.random.default_rng(11)
+
+
 def write_wav(name, samples):
     samples = np.clip(samples, -1, 1)
     data = (np.stack([samples, samples], axis=1) * 32767).astype(np.int16)
     with wave.open(str(SFX / f"{name}.wav"), "wb") as f:
         f.setnchannels(2)
         f.setsampwidth(2)
-        f.setframerate(48000)
+        f.setframerate(SR)
         f.writeframes(data.tobytes())
 
 
-def sfx():
-    sr = 48000
-    rng = np.random.default_rng(11)
+def save(name, y, peak=0.85):
+    write_wav(name, y / np.max(np.abs(y)) * peak)
 
-    def t(sec):
-        return np.arange(int(sr * sec)) / sr
 
-    x = t(0.12)
-    write_wav("pop", np.sin(2 * np.pi * (500 * x + 3000 * x * x)) * np.exp(-x * 38) * 0.5)
-    x = t(0.05)
-    write_wav("tick", np.sin(2 * np.pi * 2200 * x) * np.exp(-x * 120) * 0.3)
-    x = t(0.06)
-    write_wav("tap", (np.sin(2 * np.pi * 1400 * x) + rng.normal(0, 0.2, x.size)) * np.exp(-x * 90) * 0.3)
-    x = t(0.45)
-    noise = np.convolve(rng.normal(0, 1, x.size), np.ones(24) / 24, mode="same")
-    write_wav("whoosh", noise * np.sin(np.pi * x / x[-1]) ** 2 * 0.7)
-    x = t(0.4)
-    thud = np.sin(2 * np.pi * (90 * x - 60 * x * x)) * np.exp(-x * 9) * 0.8
-    write_wav("thud", thud)
-    x = t(1.1)
-    bell = sum(a * np.sin(2 * np.pi * f * x) * np.exp(-x * d) for f, a, d in [(1046.5, 0.4, 3.2), (1318.5, 0.3, 3.6), (2093, 0.12, 6)])
-    write_wav("chime", bell * 0.7)
+def t_(sec):
+    return np.arange(int(SR * sec)) / SR
+
+
+def noise(n):
+    return rng.normal(0, 1, n)
+
+
+def lp(x, fc):
+    """One-pole low-pass. fc is a frequency in Hz, or one value per sample."""
+    fc = np.broadcast_to(np.asarray(fc, dtype=float), x.shape)
+    a = np.exp(-2 * np.pi * fc / SR)
+    y = np.empty_like(x)
+    acc = 0.0
+    for i in range(x.size):
+        acc = (1 - a[i]) * x[i] + a[i] * acc
+        y[i] = acc
+    return y
+
+
+def hp(x, fc):
+    return x - lp(x, fc)
+
+
+def log_sweep(lo, hi, n, power=1.0):
+    k = np.linspace(0, 1, n) ** power
+    return lo * (hi / lo) ** k
+
+
+def sfx_whoosh():
+    x = t_(0.6)
+    u = x / x[-1]
+    return lp(noise(x.size), log_sweep(300, 7000, x.size, 1.5)) * np.sin(np.pi * u) ** 2 * (0.35 + 0.65 * u)
+
+
+def sfx_riser():
+    x = t_(2.4)
+    u = x / x[-1]
+    air = lp(noise(x.size), log_sweep(250, 12000, x.size, 2.0)) * u ** 2.2
+    sweep = np.sin(2 * np.pi * np.cumsum(180 + 720 * u ** 2) / SR) * u ** 3 * 0.5
+    return air + sweep
+
+
+def sfx_impact():
+    x = t_(1.6)
+    body = np.sin(2 * np.pi * np.cumsum(36 + 160 * np.exp(-x * 9)) / SR) * np.exp(-x * 3.2)
+    thump = np.sin(2 * np.pi * 110 * x) * np.exp(-x * 14) * 0.5
+    click = lp(noise(x.size), 2500) * np.exp(-x * 350) * 1.5
+    return body + thump + click
+
+
+def sfx_thud():
+    x = t_(0.4)
+    body = np.sin(2 * np.pi * np.cumsum(42 + 70 * np.exp(-x * 25)) / SR) * np.exp(-x * 11)
+    click = lp(noise(x.size), 1800) * np.exp(-x * 300) * 0.6
+    return body + click
+
+
+def sfx_pop():
+    x = t_(0.12)
+    return np.sin(2 * np.pi * (500 * x + 3000 * x * x)) * np.exp(-x * 38)
+
+
+def sfx_tick():
+    x = t_(0.05)
+    return np.sin(2 * np.pi * 2200 * x) * np.exp(-x * 120) + hp(noise(x.size), 3000) * np.exp(-x * 400) * 0.4
+
+
+def sfx_tap():
+    x = t_(0.06)
+    return (np.sin(2 * np.pi * 1400 * x) + noise(x.size) * 0.2) * np.exp(-x * 90)
+
+
+def sfx_clack():
+    # A switch: a hard crack, then a plastic thock as it bottoms out.
+    x = t_(0.14)
+    crack = hp(noise(x.size), 1800) * np.exp(-x * 260)
+    thock = np.sin(2 * np.pi * np.cumsum(190 - 70 * np.clip(x / 0.06, 0, 1)) / SR) * np.exp(-x * 40) * 0.6
+    return crack * 1.2 + thock
+
+
+def sfx_coin():
+    # A till: two inharmonic bell strikes.
+    x = t_(1.0)
+    y = np.zeros_like(x)
+    for off, amp in [(0.0, 1.0), (0.085, 0.6)]:
+        d = np.clip(x - off, 0, None)
+        bell = sum(a * np.sin(2 * np.pi * f * d) * np.exp(-d * k) for f, a, k in [(1568, 0.5, 4.0), (2349, 0.35, 4.5), (3136, 0.25, 6.0), (4699, 0.12, 9.0)])
+        y += bell * amp * (x >= off)
+    return y
+
+
+def sfx_zap():
+    # Electric crackle over a mains-style buzz.
+    x = t_(0.7)
+    spark = noise(x.size) * (rng.random(x.size) < 0.03)
+    crackle = hp(lp(spark, 5000), 900) * np.exp(-x * 6) * 2.0
+    buzz = sum(np.sin(2 * np.pi * 90 * k * x) / k for k in range(1, 8)) * (0.5 + 0.5 * np.sin(2 * np.pi * 37 * x)) * np.exp(-x * 3.5) * 0.35
+    return crackle + buzz
+
+
+def sfx_fan():
+    # Fans spinning down: the blade-pass tone falls to zero as the air noise fades.
+    x = t_(1.6)
+    dur = x[-1]
+    phase = 2 * np.pi * (150 * dur / 3) * (1 - (1 - x / dur) ** 3)
+    env = (1 - x / dur) ** 1.3
+    body = lp(noise(x.size), 900) * 1.5 * (0.5 + 0.5 * np.sin(phase))
+    return (body + 0.25 * np.sin(phase)) * env
+
+
+def sfx_glitch():
+    x = t_(0.25)
+    steps = np.repeat(noise(x.size // 12 + 2), 12)[: x.size]
+    crushed = np.round(steps * 3) / 3
+    return lp(crushed, 6000) * np.exp(-x * 14)
+
+
+def sfx_chime():
+    x = t_(1.1)
+    return sum(a * np.sin(2 * np.pi * f * x) * np.exp(-x * d) for f, a, d in [(1046.5, 0.4, 3.2), (1318.5, 0.3, 3.6), (2093, 0.12, 6), (2637, 0.08, 7)])
+
+
+def roomtone():
     # Very quiet room tone so gaps are never digital silence.
-    x = t(45)
-    white = rng.normal(0, 1, x.size)
+    x = t_(45)
+    white = noise(x.size)
     brown = np.zeros_like(white)
     for i in range(1, white.size):
         brown[i] = 0.995 * brown[i - 1] + white[i]
     brown -= np.convolve(brown, np.ones(2400) / 2400, mode="same")
     brown = np.convolve(brown, np.ones(8) / 8, mode="same")
     brown *= 10 ** (-52 / 20) / np.sqrt(np.mean(brown**2))
-    write_wav("roomtone", brown * np.minimum(1, np.minimum(x, x[-1] - x) / 0.5))
+    return brown * np.minimum(1, np.minimum(x, x[-1] - x) / 0.5)
+
+
+def sfx():
+    for name, make, peak in [
+        ("whoosh", sfx_whoosh, 0.8),
+        ("riser", sfx_riser, 0.85),
+        ("impact", sfx_impact, 0.95),
+        ("thud", sfx_thud, 0.9),
+        ("pop", sfx_pop, 0.6),
+        ("tick", sfx_tick, 0.6),
+        ("tap", sfx_tap, 0.6),
+        ("clack", sfx_clack, 0.85),
+        ("coin", sfx_coin, 0.8),
+        ("zap", sfx_zap, 0.8),
+        ("fan", sfx_fan, 0.7),
+        ("glitch", sfx_glitch, 0.8),
+        ("chime", sfx_chime, 0.7),
+    ]:
+        save(name, make(), peak)
+    # The room tone is kept unless it is missing, so re-running sfx does not change the bed under the cut.
+    if not (SFX / "roomtone.wav").exists():
+        write_wav("roomtone", roomtone())
 
 
 async def main():
     for d in (VO, SFX, TIMINGS.parent):
         d.mkdir(parents=True, exist_ok=True)
+    if sys.argv[1:] == ["sfx"]:
+        sfx()
+        print("ok: sound effects")
+        return
     only = set(sys.argv[1:])
     kept = json.loads(TIMINGS.read_text(encoding="utf-8")) if only and TIMINGS.exists() else {}
     timings = {}

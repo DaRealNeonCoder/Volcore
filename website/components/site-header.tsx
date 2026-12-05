@@ -5,12 +5,11 @@ import { usePathname } from "next/navigation";
 import { Menu, X, ArrowUpRight, CircleUserRound, LogOut, ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { authClient } from "@/lib/auth-client";
+import { VolcoreIcon } from "@/components/volcore-icon";
 
 const navItems = [
   ["Marketplace", "/marketplace"],
-  ["How it works", "/how-it-works"],
-  ["Earn with hardware", "/earn"],
-  ["Developers", "/developers"],
+  ["API Reference", "/developers"],
   ["Download", "/download"],
 ];
 
@@ -28,9 +27,7 @@ function ComputeHeader() {
     <header className="absolute inset-x-0 top-0 z-50 px-4 pt-4 sm:px-6 lg:px-10">
       <div className="mx-auto flex max-w-[1240px] items-center justify-between rounded-full border border-white/10 bg-[#191a22]/90 px-4 py-2.5 shadow-2xl shadow-black/20 backdrop-blur-xl sm:px-5">
         <Link href="/" className="flex items-center gap-2.5" onClick={() => { setMenuOpen(false); setAccountOpen(false); }}>
-          <span className="grid h-7 w-7 place-items-center rounded-lg bg-white text-[#161721]">
-            <span className="text-[11px] font-black tracking-[-0.15em]">V/</span>
-          </span>
+          <VolcoreIcon className="h-7 w-7 shrink-0" />
           <span className="text-sm font-semibold tracking-tight text-white">Volcore</span>
         </Link>
 

@@ -5,8 +5,17 @@ use super::{
 use reqwest::{Client, Url};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{net::TcpListener, path::Path, process::Stdio, time::Duration};
-use tokio::time::{sleep, timeout};
+use std::{
+    net::TcpListener,
+    path::Path,
+    process::Stdio,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tokio::{
+    io::AsyncReadExt,
+    time::{sleep, timeout},
+};
 use uuid::Uuid;
 
 const CTX: usize = 4096;
@@ -16,8 +25,11 @@ const IDLE: Duration = Duration::from_secs(15);
 // Give up after this many consecutive assignments fail, so a broken model cannot loop forever.
 const MAX_FAILURES: u32 = 3;
 
-fn command() -> tokio::process::Command {
-    let mut cmd = tokio::process::Command::new("llama-server");
+fn command(program: &Path) -> tokio::process::Command {
+    let mut cmd = tokio::process::Command::new(program);
+    if let Some(dir) = program.parent().filter(|p| !p.as_os_str().is_empty()) {
+        cmd.current_dir(dir);
+    }
     cmd.kill_on_drop(true);
     // Some Windows overlay layers crash llama.cpp during Vulkan weight loading.
     #[cfg(windows)]
@@ -36,12 +48,12 @@ fn command() -> tokio::process::Command {
     cmd
 }
 
-pub async fn devices() -> Result<Vec<Device>> {
-    let output = timeout(Duration::from_secs(30), command().arg("--list-devices").output())
+pub async fn devices(program: &Path) -> Result<Vec<Device>> {
+    let output = timeout(Duration::from_secs(30), command(program).arg("--list-devices").output())
         .await.map_err(|_| "Timed out while checking llama.cpp devices.")?
-        .map_err(|_| "Install a GPU build of llama.cpp and add its llama-server directory to PATH. Restart Volcore Host after installation.")?;
+        .map_err(|_| "Could not run llama-server. Reinstall the llama.cpp runtime in Local AI.")?;
     if !output.status.success() {
-        return Err("llama-server could not load its GPU backend. Check the driver and runtime installation.".into());
+        return Err("llama-server could not load its GPU backend. Check your graphics driver or reinstall the runtime.".into());
     }
     Ok(models::parse_devices(&String::from_utf8_lossy(
         &output.stdout,
@@ -103,44 +115,81 @@ impl Swarm {
 struct Runtime {
     http: Client,
     base: String,
-    key: String,
+    key: Option<String>,
 }
 
 impl Runtime {
-    async fn start(worker: &Worker, weights: &Path, device: &Device) -> Result<Self> {
-        let port = TcpListener::bind(("127.0.0.1", 0))?.local_addr()?.port();
-        let key = Uuid::new_v4().simple().to_string();
-        let child = command()
-            .arg("-m")
-            .arg(weights)
-            .args([
-                "--host",
-                "127.0.0.1",
-                "--port",
-                &port.to_string(),
-                "--alias",
-                "volcore",
-                "--device",
-                &device.id,
-                "--split-mode",
-                "none",
-                "--n-gpu-layers",
-                "999",
-                "--fit",
-                "off",
-                "--ctx-size",
-                &CTX.to_string(),
-                "--parallel",
-                "1",
-                "--offline",
-                "--no-ui",
-                "--api-key",
-                &key,
-            ])
+    async fn start(
+        worker: &Worker,
+        program: &Path,
+        weights: &Path,
+        device: &Device,
+        requested_port: Option<u16>,
+        key: Option<String>,
+    ) -> Result<Self> {
+        let port = match requested_port.filter(|&p| p > 0) {
+            Some(p) => {
+                TcpListener::bind(("127.0.0.1", p))
+                    .map_err(|_| format!("Port {p} is already in use on 127.0.0.1."))?;
+                p
+            }
+            None => TcpListener::bind(("127.0.0.1", 0))?.local_addr()?.port(),
+        };
+        let mut cmd = command(program);
+        cmd.arg("-m").arg(weights).args([
+            "--host",
+            "127.0.0.1",
+            "--port",
+            &port.to_string(),
+            "--alias",
+            "volcore",
+            "--device",
+            &device.id,
+            "--split-mode",
+            "none",
+            "--n-gpu-layers",
+            "999",
+            "--fit",
+            "off",
+            "--ctx-size",
+            &CTX.to_string(),
+            "--parallel",
+            "1",
+            "--offline",
+            "--no-ui",
+        ]);
+        if let Some(ref k) = key {
+            cmd.args(["--api-key", k]);
+        }
+        let mut child = cmd
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()?;
+        let stderr_tail = Arc::new(Mutex::new(String::new()));
+        if let Some(mut stderr) = child.stderr.take() {
+            let tail = Arc::clone(&stderr_tail);
+            tokio::spawn(async move {
+                let mut buf = [0u8; 2048];
+                while let Ok(n) = stderr.read(&mut buf).await {
+                    if n == 0 {
+                        break;
+                    }
+                    let chunk = String::from_utf8_lossy(&buf[..n]);
+                    let mut guard = tail.lock().unwrap_or_else(|p| p.into_inner());
+                    guard.push_str(&chunk);
+                    if guard.len() > 2048 {
+                        let keep_from = guard.len() - 2048;
+                        let start = guard
+                            .char_indices()
+                            .find(|&(i, _)| i >= keep_from)
+                            .map(|(i, _)| i)
+                            .unwrap_or(0);
+                        guard.drain(..start);
+                    }
+                }
+            });
+        }
         worker.set_child(child);
         let runtime = Self {
             http: Client::builder()
@@ -153,17 +202,27 @@ impl Runtime {
         };
         for _ in 0..180 {
             if worker.child_exited()? {
-                return Err("llama-server exited while loading. Check free VRAM, the GPU driver and llama.cpp version.".into());
+                let tail = stderr_tail
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .lines()
+                    .rev()
+                    .find(|l| !l.trim().is_empty())
+                    .map(|l| l.trim().to_string());
+                return Err(match tail {
+                    Some(msg) => format!("llama-server exited while loading: {msg}").into(),
+                    None => "llama-server exited while loading. Check free VRAM, the GPU driver and llama.cpp version.".into(),
+                });
             }
-            // /v1/models requires our random key, unlike the public health route.
-            if let Ok(res) = runtime
+            // /v1/models requires our key in volunteer mode, unlike the public health route.
+            let mut req = runtime
                 .http
                 .get(format!("{}/v1/models", runtime.base))
-                .bearer_auth(&runtime.key)
-                .timeout(Duration::from_secs(2))
-                .send()
-                .await
-            {
+                .timeout(Duration::from_secs(2));
+            if let Some(ref key) = runtime.key {
+                req = req.bearer_auth(key);
+            }
+            if let Ok(res) = req.send().await {
                 if res.status().is_success() {
                     return Ok(runtime);
                 }
@@ -223,13 +282,14 @@ impl Runtime {
         Ok(value)
     }
     async fn post(&self, route: &str, data: Value) -> Result<Value> {
-        let res = self
+        let mut req = self
             .http
             .post(format!("{}/{route}", self.base))
-            .bearer_auth(&self.key)
-            .json(&data)
-            .send()
-            .await?;
+            .json(&data);
+        if let Some(ref key) = self.key {
+            req = req.bearer_auth(key);
+        }
+        let res = req.send().await?;
         if !res.status().is_success() {
             return Err(format!("Local llama.cpp {route} returned HTTP {}.", res.status()).into());
         }
@@ -328,20 +388,22 @@ async fn work(
     Ok(())
 }
 
-pub async fn run(
+struct Prepared {
+    model: Model,
+    variant: Variant,
+    file: std::path::PathBuf,
+    device: Device,
+}
+
+async fn prepare_model(
     worker: &Worker,
-    swarm: &Swarm,
+    program: &Path,
     dir: &Path,
-    source: Source,
+    source: &Source,
     device_id: &str,
-) -> Result<String> {
-    let status = swarm.call("status", None, None).await?;
-    let task = &status["task"];
-    if task["state"] != "active" {
-        return Ok("No active task.".into());
-    }
-    let id = task["id"].as_str().ok_or("Task ID missing")?;
-    let resolved = models::resolve(&source, |s| worker.message(&s)).await?;
+    hash_local: bool,
+) -> Result<Prepared> {
+    let resolved = models::resolve(source, hash_local, |s| worker.message(&s)).await?;
     let (model, variant) = (resolved.model, resolved.variant);
     let find_device = |list: Vec<Device>| -> Result<Device> {
         let device = list
@@ -358,7 +420,7 @@ pub async fn run(
         }
         Ok(device)
     };
-    find_device(devices().await?)?;
+    find_device(devices(program).await?)?;
     let _lock = models::cache_lock(dir)?;
     let file = match resolved.local {
         Some(path) => path,
@@ -367,9 +429,95 @@ pub async fn run(
             models::prepare(dir, &model, &variant, |s| worker.message(&s)).await?
         }
     };
-    let device = find_device(devices().await?)?;
+    let device = find_device(devices(program).await?)?;
+    Ok(Prepared {
+        model,
+        variant,
+        file,
+        device,
+    })
+}
+
+pub async fn run_inference(
+    worker: &Worker,
+    program: &Path,
+    dir: &Path,
+    source: Source,
+    device_id: &str,
+    port: Option<u16>,
+) -> Result<String> {
+    let prep = prepare_model(worker, program, dir, &source, device_id, false).await?;
     worker.message("Loading weights onto the GPU…");
-    let runtime = Runtime::start(worker, &file, &device).await?;
+    let runtime = Runtime::start(
+        worker,
+        program,
+        &prep.file,
+        &prep.device,
+        Some(port.unwrap_or(11435)),
+        None,
+    )
+    .await?;
+    let endpoint = format!("{}/v1", runtime.base);
+    worker.set_ready(Some(endpoint.clone()));
+    worker.message(&format!("Ready for inference · {endpoint}"));
+    loop {
+        if worker.child_exited()? {
+            return Err("The local llama.cpp process exited.".into());
+        }
+        sleep(Duration::from_secs(1)).await;
+    }
+}
+
+pub async fn chat(
+    endpoint: &str,
+    messages: Value,
+    temperature: f32,
+    max_tokens: u32,
+) -> Result<Value> {
+    let http = Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(300))
+        .build()?;
+    let res = http
+        .post(format!("{}/chat/completions", endpoint.trim_end_matches('/')))
+        .json(&json!({
+            "model": "volcore",
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+        }))
+        .send()
+        .await?;
+    if !res.status().is_success() {
+        let status = res.status();
+        let detail = res.text().await.unwrap_or_default();
+        return Err(format!("Local llama.cpp returned HTTP {status}: {detail}").into());
+    }
+    Ok(res.json().await?)
+}
+
+pub async fn run(
+    worker: &Worker,
+    program: &Path,
+    swarm: &Swarm,
+    dir: &Path,
+    source: Source,
+    device_id: &str,
+) -> Result<String> {
+    let status = swarm.call("status", None, None).await?;
+    let task = &status["task"];
+    if task["state"] != "active" {
+        return Ok("No active task.".into());
+    }
+    let id = task["id"].as_str().ok_or("Task ID missing")?;
+    let prep = prepare_model(worker, program, dir, &source, device_id, true).await?;
+    let (model, variant) = (prep.model, prep.variant);
+    worker.message("Loading weights onto the GPU…");
+    let key = Uuid::new_v4().simple().to_string();
+    let runtime = Runtime::start(worker, program, &prep.file, &prep.device, None, Some(key)).await?;
+    worker.set_ready(None);
+    worker.message("Connected · waiting for text work");
     let mut completed = 0;
     let mut failures = 0;
     loop {

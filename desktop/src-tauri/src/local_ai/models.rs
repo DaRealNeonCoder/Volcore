@@ -81,7 +81,11 @@ pub struct Resolved {
     pub local: Option<PathBuf>,
 }
 
-pub async fn resolve(source: &Source, update: impl Fn(String)) -> Result<Resolved> {
+pub async fn resolve(
+    source: &Source,
+    hash_local: bool,
+    update: impl Fn(String),
+) -> Result<Resolved> {
     source.validate()?;
     match source {
         Source::Standard { model, quant } => {
@@ -96,13 +100,18 @@ pub async fn resolve(source: &Source, update: impl Fn(String)) -> Result<Resolve
         Source::Local { path } => {
             let path = PathBuf::from(path);
             let found = inspect(&path).await?;
-            update("Hashing the local model…".into());
-            // The file name stays out of the evidence: it can identify the volunteer.
+            let sha256 = if hash_local {
+                update("Hashing the local model…".into());
+                // The file name stays out of the evidence: it can identify the volunteer.
+                digest(&path).await?
+            } else {
+                String::new()
+            };
             let variant = Variant {
                 quant: "GGUF on this PC".into(),
                 file: String::new(),
                 bytes: found.bytes,
-                sha256: digest(&path).await?,
+                sha256,
                 remote: None,
             };
             let model = Model {
@@ -250,11 +259,100 @@ pub async fn digest(path: &Path) -> Result<String> {
     Ok(format!("{:x}", hash.finalize()))
 }
 
-async fn verified(file: &Path, v: &Variant) -> Result<bool> {
-    if fs::metadata(file).await?.len() != v.bytes {
+async fn verified(file: &Path, expected_bytes: u64, expected_sha256: &str) -> Result<bool> {
+    if fs::metadata(file).await?.len() != expected_bytes {
         return Ok(false);
     }
-    Ok(digest(file).await? == v.sha256)
+    Ok(digest(file).await? == expected_sha256)
+}
+
+/// Downloads an HTTPS resource to `dest`, verifying exact byte length and SHA-256 before moving it into place.
+#[allow(clippy::too_many_arguments)]
+pub async fn download_verified(
+    url: &str,
+    part: &Path,
+    dest: &Path,
+    expected_bytes: u64,
+    expected_sha256: &str,
+    label: &str,
+    resume: bool,
+    update: impl Fn(String),
+) -> Result<()> {
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent).await?;
+    }
+    let mut offset = if resume {
+        match fs::metadata(part).await {
+            Ok(m) => m.len(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
+            Err(e) => return Err(e.into()),
+        }
+    } else {
+        let _ = fs::remove_file(part).await;
+        0
+    };
+    if offset > expected_bytes {
+        fs::remove_file(part).await?;
+        offset = 0;
+    }
+    if offset < expected_bytes {
+        let client = Client::builder()
+            .https_only(true)
+            .connect_timeout(std::time::Duration::from_secs(15))
+            .read_timeout(std::time::Duration::from_secs(60))
+            .build()?;
+        let mut request = client.get(url);
+        if offset != 0 {
+            request = request.header(header::RANGE, format!("bytes={offset}-"));
+        }
+        let mut response = request.send().await?.error_for_status()?;
+        if response.status() == StatusCode::PARTIAL_CONTENT {
+            let expected = format!("bytes {offset}-{}/{}", expected_bytes - 1, expected_bytes);
+            if response
+                .headers()
+                .get(header::CONTENT_RANGE)
+                .and_then(|v| v.to_str().ok())
+                != Some(expected.as_str())
+            {
+                return Err("Download host returned an unexpected byte range.".into());
+            }
+        } else if response.status() == StatusCode::OK {
+            offset = 0;
+        } else {
+            return Err("Unexpected download response.".into());
+        }
+        let mut output = OpenOptions::new()
+            .create(true)
+            .write(true)
+            .append(offset != 0)
+            .truncate(offset == 0)
+            .open(part)
+            .await?;
+        let mut percent = u64::MAX;
+        while let Some(bytes) = response.chunk().await? {
+            offset += bytes.len() as u64;
+            if offset > expected_bytes {
+                return Err("Download exceeded the pinned size.".into());
+            }
+            output.write_all(&bytes).await?;
+            let next = offset * 100 / expected_bytes;
+            if next != percent {
+                update(format!("Downloading {label} · {next}%"));
+                percent = next;
+            }
+        }
+        output.flush().await?;
+        if offset != expected_bytes {
+            return Err("Download interrupted. Start again to resume.".into());
+        }
+    }
+    update(format!("Verifying {label}…"));
+    if !verified(part, expected_bytes, expected_sha256).await? {
+        fs::remove_file(part).await?;
+        return Err(format!("Downloaded {label} failed SHA-256 verification.").into());
+    }
+    fs::rename(part, dest).await?;
+    Ok(())
 }
 
 pub async fn prepare(
@@ -266,7 +364,7 @@ pub async fn prepare(
     let path = dir.join(&v.file);
     if fs::try_exists(&path).await? {
         update("Verifying cached weights…".into());
-        if verified(&path, v).await? {
+        if verified(&path, v.bytes, &v.sha256).await? {
             return Ok(path);
         }
         return Err(
@@ -274,78 +372,13 @@ pub async fn prepare(
         );
     }
     let part = path.with_extension("gguf.part");
-    let mut offset = match fs::metadata(&part).await {
-        Ok(m) => m.len(),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
-        Err(e) => return Err(e.into()),
-    };
-    if offset > v.bytes {
-        fs::remove_file(&part).await?;
-        offset = 0;
-    }
-    if offset < v.bytes {
-        let client = Client::builder()
-            .https_only(true)
-            .connect_timeout(std::time::Duration::from_secs(15))
-            .read_timeout(std::time::Duration::from_secs(60))
-            .build()?;
-        let url = format!(
-            "https://huggingface.co/{}/resolve/{}/{}",
-            model.repo,
-            model.revision,
-            v.remote.as_deref().unwrap_or(&v.file)
-        );
-        let mut request = client.get(url);
-        if offset != 0 {
-            request = request.header(header::RANGE, format!("bytes={offset}-"));
-        }
-        let mut response = request.send().await?.error_for_status()?;
-        if response.status() == StatusCode::PARTIAL_CONTENT {
-            let expected = format!("bytes {offset}-{}/{}", v.bytes - 1, v.bytes);
-            if response
-                .headers()
-                .get(header::CONTENT_RANGE)
-                .and_then(|v| v.to_str().ok())
-                != Some(expected.as_str())
-            {
-                return Err("Model host returned an unexpected download range.".into());
-            }
-        } else if response.status() == StatusCode::OK {
-            offset = 0;
-        } else {
-            return Err("Unexpected model download response.".into());
-        }
-        let mut output = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .append(offset != 0)
-            .truncate(offset == 0)
-            .open(&part)
-            .await?;
-        let mut percent = u64::MAX;
-        while let Some(bytes) = response.chunk().await? {
-            offset += bytes.len() as u64;
-            if offset > v.bytes {
-                return Err("Download exceeded the pinned size.".into());
-            }
-            output.write_all(&bytes).await?;
-            let next = offset * 100 / v.bytes;
-            if next != percent {
-                update(format!("Downloading {} · {next}%", v.file));
-                percent = next;
-            }
-        }
-        output.flush().await?;
-        if offset != v.bytes {
-            return Err("Download interrupted. Start again to resume.".into());
-        }
-    }
-    update("Verifying downloaded weights…".into());
-    if !verified(&part, v).await? {
-        fs::remove_file(&part).await?;
-        return Err("Downloaded weights failed SHA-256 verification.".into());
-    }
-    fs::rename(&part, &path).await?;
+    let url = format!(
+        "https://huggingface.co/{}/resolve/{}/{}",
+        model.repo,
+        model.revision,
+        v.remote.as_deref().unwrap_or(&v.file)
+    );
+    download_verified(&url, &part, &path, v.bytes, &v.sha256, &v.file, true, update).await?;
     Ok(path)
 }
 

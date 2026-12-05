@@ -1,2 +1,18 @@
 import { ContentPage } from "@/components/content-page";
-export default function PricingPage() { return <ContentPage eyebrow="Pricing" title="Simple hourly pricing." description="Volcore uses transparent hourly pricing in the marketplace and Stripe Checkout for reservations. Every rate shown is the network's current hourly rate for that kind of machine." cards={[{ title: "Pay for the resource", description: "The checkout total is the selected hourly rate multiplied by the number of reserved hours." }, { title: "See an estimate first", description: "Machine pages show the total before redirecting to Stripe Checkout." }, { title: "Stripe handles payment", description: "Card and payment details stay on Stripe's hosted checkout page." }, { title: "Rates are configurable", description: "CPU and GPU machines have separate rates, set by the coordination server and shown on each machine." }]} />; }
+
+export default function PricingPage() {
+  return (
+    <ContentPage
+      eyebrow="Pricing"
+      title="Pay for minutes used."
+      description="Volcore uses transparent hourly rates ($0.50/hr for GPU jobs, $0.10/hr for CPU jobs) metered against prepaid credits."
+      action={{ label: "Browse marketplace", href: "/marketplace" }}
+      cards={[
+        { title: "Escrow up front", description: "When a host accepts a job, its maximum time-limit cost is held from your available credits so nothing overdraws." },
+        { title: "Metered settlement", description: "When the job ends or you cancel a running job, only the runtime used is charged and the remainder is released." },
+        { title: "$0 on host faults", description: "If a host declines, lets an offer expire, fails to report, or is quarantined, the entire hold returns to your balance." },
+        { title: "Alpha credits", description: "Card checkout is disabled during alpha; operators grant prepaid credits directly to signed-in accounts." },
+      ]}
+    />
+  );
+}

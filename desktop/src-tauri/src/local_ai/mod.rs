@@ -1,10 +1,11 @@
 mod hub;
 mod models;
+mod runtime;
 mod worker;
 
 use super::{JobManager, SaladManager};
 use models::{Device, LocalFile, Source};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     path::{Path, PathBuf},
     sync::{
@@ -18,10 +19,29 @@ use worker::Swarm;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Mode {
+    Volunteer,
+    Inference,
+}
+
 #[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Status {
     pub active: bool,
     pub message: String,
+    pub mode: Option<Mode>,
+    pub ready: bool,
+    pub endpoint: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatusView {
+    #[serde(flatten)]
+    pub status: Status,
+    pub runtime: runtime::RuntimeInfo,
 }
 
 #[derive(Default)]
@@ -33,27 +53,38 @@ struct Session {
 }
 
 #[derive(Default)]
-pub struct Worker(Mutex<Session>);
+pub struct Worker {
+    session: Mutex<Session>,
+    install: Mutex<runtime::InstallStatus>,
+}
 
 impl Worker {
     fn message(&self, message: &str) {
-        self.0.lock().unwrap().status.message = message.into();
+        self.session.lock().unwrap().status.message = message.into();
+    }
+    fn set_ready(&self, endpoint: Option<String>) {
+        let mut s = self.session.lock().unwrap();
+        s.status.ready = true;
+        s.status.endpoint = endpoint;
     }
     fn set_lease(&self, lease: Option<String>) {
-        self.0.lock().unwrap().lease = lease;
+        self.session.lock().unwrap().lease = lease;
     }
     fn set_child(&self, child: Child) {
-        self.0.lock().unwrap().child = Some(child);
+        self.session.lock().unwrap().child = Some(child);
     }
     fn child_exited(&self) -> Result<bool> {
-        let mut s = self.0.lock().unwrap();
+        let mut s = self.session.lock().unwrap();
         Ok(match s.child.as_mut() {
             Some(child) => child.try_wait()?.is_some(),
             None => true,
         })
     }
+    fn set_install_message(&self, message: String) {
+        self.install.lock().unwrap_or_else(|p| p.into_inner()).message = message;
+    }
     pub fn stop(&self) {
-        let mut s = self.0.lock().unwrap();
+        let mut s = self.session.lock().unwrap();
         if let Some(cancel) = s.cancel.take() {
             s.status.message = "Stopping local AI…".into();
             let _ = cancel.send(());
@@ -73,15 +104,20 @@ fn cache(app: &AppHandle) -> std::result::Result<PathBuf, String> {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Inventory {
     devices: Vec<Device>,
     installed: Vec<String>,
     partial: Vec<String>,
     error: Option<String>,
+    runtime: runtime::RuntimeInfo,
 }
 
 #[tauri::command]
-pub async fn local_ai_inventory(app: AppHandle) -> std::result::Result<Inventory, String> {
+pub async fn local_ai_inventory(
+    app: AppHandle,
+    state: State<'_, Arc<Worker>>,
+) -> std::result::Result<Inventory, String> {
     let dir = cache(&app)?;
     let mut installed = Vec::new();
     let mut partial = Vec::new();
@@ -94,16 +130,25 @@ pub async fn local_ai_inventory(app: AppHandle) -> std::result::Result<Inventory
             installed.push(name);
         }
     }
-    let (devices, error) = match worker::devices().await {
-        Ok(list) if list.is_empty() => (list, Some("llama.cpp found no GPU. Install its Vulkan or CUDA build and a compatible graphics driver.".into())),
-        Ok(list) => (list, None),
-        Err(e) => (vec![], Some(e.to_string())),
+    let resolved = runtime::resolve(&app);
+    let runtime_info = runtime::info(&app, &state.install);
+    let (devices, error) = match resolved {
+        None => (vec![], None),
+        Some(rt) => match worker::devices(&rt.program).await {
+            Ok(list) if list.is_empty() => (
+                list,
+                Some("llama.cpp found no GPU. Check your graphics driver or reinstall the tested Vulkan runtime.".into()),
+            ),
+            Ok(list) => (list, None),
+            Err(e) => (vec![], Some(e.to_string())),
+        },
     };
     Ok(Inventory {
         devices,
         installed,
         partial,
         error,
+        runtime: runtime_info,
     })
 }
 
@@ -120,8 +165,57 @@ pub async fn local_ai_inspect(path: String) -> std::result::Result<LocalFile, St
 }
 
 #[tauri::command]
-pub fn local_ai_status(state: State<'_, Arc<Worker>>) -> Status {
-    state.0.lock().unwrap().status.clone()
+pub fn local_ai_status(app: AppHandle, state: State<'_, Arc<Worker>>) -> StatusView {
+    let status = state.session.lock().unwrap().status.clone();
+    let rt = runtime::info(&app, &state.install);
+    StatusView { status, runtime: rt }
+}
+
+/// Downloads, SHA-256 checks, and installs the pinned llama.cpp runtime into Volcore Host app data.
+#[tauri::command]
+pub fn local_ai_install_runtime(
+    app: AppHandle,
+    state: State<'_, Arc<Worker>>,
+    jobs: State<'_, JobManager>,
+) -> std::result::Result<(), String> {
+    let spec = runtime::current_spec().ok_or(
+        "Automatic runtime installation is not available on this OS yet. Install llama.cpp manually and add llama-server to PATH.",
+    )?;
+    let data_root = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    let install_dir = runtime::managed_dir(&app).map_err(|e| e.to_string())?;
+    if jobs.running.load(Ordering::SeqCst) || state.session.lock().unwrap().status.active {
+        return Err("Stop local AI and wait for active jobs before installing the runtime.".into());
+    }
+    {
+        let mut inst = state.install.lock().unwrap_or_else(|p| p.into_inner());
+        if inst.installing {
+            return Err("llama.cpp runtime installation is already in progress.".into());
+        }
+        inst.installing = true;
+        inst.message = format!("Starting {} download…", spec.label);
+        inst.error = None;
+    }
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn(async move {
+        let outcome = runtime::install(data_root, install_dir, spec, |msg| {
+            state.set_install_message(msg);
+        })
+        .await;
+        let mut inst = state.install.lock().unwrap_or_else(|p| p.into_inner());
+        inst.installing = false;
+        match outcome {
+            Ok(_) => {
+                inst.message = "llama.cpp runtime installed.".into();
+                inst.error = None;
+            }
+            Err(e) => {
+                let text = e.to_string();
+                inst.message = String::new();
+                inst.error = Some(text);
+            }
+        }
+    });
+    Ok(())
 }
 
 #[tauri::command]
@@ -147,30 +241,122 @@ pub fn local_ai_stop(state: State<'_, Arc<Worker>>) {
     state.stop();
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatMessage {
+    pub role: String,
+    pub content: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatRequest {
+    pub messages: Vec<ChatMessage>,
+    pub temperature: Option<f32>,
+    pub max_tokens: Option<u32>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatResponse {
+    pub content: String,
+    pub finish_reason: Option<String>,
+    pub prompt_tokens: Option<u64>,
+    pub completion_tokens: Option<u64>,
+}
+
+#[tauri::command]
+pub async fn local_ai_chat(
+    state: State<'_, Arc<Worker>>,
+    request: ChatRequest,
+) -> std::result::Result<ChatResponse, String> {
+    let endpoint = {
+        let s = state.session.lock().unwrap();
+        if !s.status.active || s.status.mode != Some(Mode::Inference) {
+            return Err("Start Local AI in Personal inference mode first.".into());
+        }
+        if !s.status.ready {
+            return Err("The model is still loading onto the GPU.".into());
+        }
+        s.status
+            .endpoint
+            .clone()
+            .ok_or("Inference endpoint is unavailable.")?
+    };
+    let messages: Vec<serde_json::Value> = request
+        .messages
+        .into_iter()
+        .map(|m| serde_json::json!({ "role": m.role, "content": m.content }))
+        .collect();
+    let payload = worker::chat(
+        &endpoint,
+        serde_json::Value::Array(messages),
+        request.temperature.unwrap_or(0.7),
+        request.max_tokens.unwrap_or(1024),
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    let choice = &payload["choices"][0];
+    let text = choice["message"]["content"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let reasoning = choice["message"]["reasoning_content"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let content = match (text, reasoning) {
+        (Some(c), _) => c.to_string(),
+        (None, Some(r)) => format!("[Reasoning]\n{r}"),
+        (None, None) => return Err("Empty response from local model.".into()),
+    };
+    Ok(ChatResponse {
+        content,
+        finish_reason: choice["finish_reason"].as_str().map(String::from),
+        prompt_tokens: payload["usage"]["prompt_tokens"].as_u64(),
+        completion_tokens: payload["usage"]["completion_tokens"].as_u64(),
+    })
+}
+
 #[tauri::command]
 pub fn local_ai_start(
     app: AppHandle,
     state: State<'_, Arc<Worker>>,
     jobs: State<'_, JobManager>,
     salad: State<'_, Arc<SaladManager>>,
-    site: String,
+    site: Option<String>,
     source: Source,
     device: String,
+    mode: Option<Mode>,
+    port: Option<u16>,
 ) -> std::result::Result<(), String> {
-    let origin = worker::origin(&site).map_err(|e| e.to_string())?;
-    let swarm = Swarm::new(origin).map_err(|e| e.to_string())?;
+    let mode = mode.unwrap_or(Mode::Volunteer);
+    let swarm = match mode {
+        Mode::Volunteer => {
+            let site = site.as_deref().ok_or("Volcore site URL is required.")?;
+            let origin = worker::origin(site).map_err(|e| e.to_string())?;
+            Some(Swarm::new(origin).map_err(|e| e.to_string())?)
+        }
+        Mode::Inference => None,
+    };
     source.validate().map_err(|e| e.to_string())?;
     let dir = cache(&app)?;
     let salad_status = salad.status();
     if salad_status.backup_on || salad_status.salad_running {
         return Err(
-            "Pause marketplace sharing and close Salad before volunteering this GPU.".into(),
+            "Pause marketplace sharing and close Salad before using this GPU.".into(),
         );
     }
+    if state.install.lock().unwrap_or_else(|p| p.into_inner()).installing {
+        return Err("Wait for the llama.cpp runtime installation to finish.".into());
+    }
+    let program = runtime::resolve(&app)
+        .ok_or("Install the llama.cpp runtime in Local AI before starting.")?
+        .program;
     let state = state.inner().clone();
     let (cancel, stopped) = oneshot::channel();
     {
-        let mut s = state.0.lock().unwrap();
+        let mut s = state.session.lock().unwrap();
         if s.status.active
             || jobs
                 .running
@@ -182,31 +368,52 @@ pub fn local_ai_start(
         s.cancel = Some(cancel);
         s.status = Status {
             active: true,
-            message: "Checking the active task…".into(),
+            message: match mode {
+                Mode::Volunteer => "Checking the active task…".into(),
+                Mode::Inference => "Starting local inference…".into(),
+            },
+            mode: Some(mode),
+            ready: false,
+            endpoint: None,
         };
     }
     let slot: Arc<AtomicBool> = jobs.running.clone();
     tauri::async_runtime::spawn(async move {
-        let outcome = tokio::select! {
-            biased;
-            _ = stopped => Ok("Local AI stopped.".to_string()),
-            result = worker::run(&state, &swarm, &dir, source, &device) => result,
+        let outcome = match mode {
+            Mode::Volunteer => {
+                let swarm_ref = swarm.as_ref().expect("swarm checked above");
+                tokio::select! {
+                    biased;
+                    _ = stopped => Ok("Local AI stopped.".to_string()),
+                    result = worker::run(&state, &program, swarm_ref, &dir, source, &device) => result,
+                }
+            }
+            Mode::Inference => {
+                tokio::select! {
+                    biased;
+                    _ = stopped => Ok("Local AI stopped.".to_string()),
+                    result = worker::run_inference(&state, &program, &dir, source, &device, port) => result,
+                }
+            }
         };
         let (lease, child) = {
-            let mut s = state.0.lock().unwrap();
+            let mut s = state.session.lock().unwrap();
             (s.lease.take(), s.child.take())
         };
         if let Some(mut child) = child {
             let _ = child.kill().await;
         }
-        if let Some(token) = lease {
-            swarm.release(&token).await;
+        if let (Some(token), Some(swarm_ref)) = (lease, swarm.as_ref()) {
+            swarm_ref.release(&token).await;
         }
-        let mut s = state.0.lock().unwrap();
+        let mut s = state.session.lock().unwrap();
         s.cancel = None;
         s.status = Status {
             active: false,
             message: outcome.unwrap_or_else(|e| e.to_string()),
+            mode: None,
+            ready: false,
+            endpoint: None,
         };
         slot.store(false, Ordering::SeqCst);
     });

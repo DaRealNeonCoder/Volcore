@@ -22,7 +22,8 @@ async function forward(req: Request, ctx: Context) {
   }
   const init: RequestInit & { duplex?: "half" } = { method: req.method, headers };
   if (req.method === "POST") {
-    if (req.headers.get("content-type")?.split(";")[0] !== "application/json") {
+    const contentType = req.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+    if (contentType !== "application/json") {
       return Response.json({ error: "Use application/json." }, { status: 415 });
     }
     headers.set("content-type", "application/json");

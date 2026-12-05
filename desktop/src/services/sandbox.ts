@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { isNativeShell } from "./hardware";
 
 export interface SandboxReport {
   wslVersion: string | null;
@@ -16,7 +17,19 @@ export interface ProviderCredentials {
   token: string;
 }
 
-export const sandboxStatus = () => invoke<SandboxReport>("sandbox_status");
+const browserReport: SandboxReport = {
+  wslVersion: null,
+  installed: false,
+  healthy: false,
+  gpu: false,
+  tamperEvents: 0,
+  problems: [],
+  error: "Sandbox checks run inside the Volcore Host desktop app.",
+  signingKeyConfigured: false,
+};
+
+export const sandboxStatus = async () =>
+  isNativeShell() ? invoke<SandboxReport>("sandbox_status") : browserReport;
 export const installSandbox = () => invoke<void>("sandbox_install");
 export const resetSandbox = () => invoke<void>("sandbox_reset");
 

@@ -1,4 +1,5 @@
 mod hardware;
+mod idle;
 mod metrics;
 mod local_ai;
 mod salad;
@@ -31,15 +32,6 @@ fn now_secs() -> u64 {
 }
 
 // --- hardware ----------------------------------------------------------------
-
-#[tauri::command]
-fn native_status() -> serde_json::Value {
-    serde_json::json!({
-        "provider": "real",
-        "jobSigningKey": JOB_PUBKEYS.is_some(),
-        "sandboxImage": SANDBOX_SHA256.is_some(),
-    })
-}
 
 #[tauri::command]
 async fn detect_hardware() -> HardwareInfo {
@@ -461,6 +453,20 @@ async fn salad_set_backup(salad_state: State<'_, Arc<SaladManager>>, enabled: bo
 
 // --- host metrics -----------------------------------------------------------------
 
+// --- idle time ------------------------------------------------------------------
+
+/// Seconds since the owner last touched the keyboard or mouse. Null when Windows cannot say.
+#[tauri::command]
+fn idle_seconds() -> Option<u64> {
+    idle::seconds_since_input()
+}
+
+/// True when another visible foreground window covers its entire monitor.
+#[tauri::command]
+fn fullscreen_active() -> bool {
+    idle::is_fullscreen_app()
+}
+
 /// Live CPU, memory, GPU, disk and network figures for the provider dashboard.
 /// Volcore's own share is the allocation of the running jobs (see metrics.rs).
 #[tauri::command]
@@ -509,13 +515,14 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             local_ai::local_ai_inventory,
+            local_ai::local_ai_install_runtime,
             local_ai::local_ai_start,
             local_ai::local_ai_stop,
             local_ai::local_ai_status,
+            local_ai::local_ai_chat,
             local_ai::local_ai_remove,
             local_ai::local_ai_hub_lookup,
             local_ai::local_ai_inspect,
-            native_status,
             detect_hardware,
             reverify_hardware,
             get_hardware_fingerprint,
@@ -533,7 +540,9 @@ pub fn run() {
             list_jobs,
             salad_status,
             salad_set_backup,
-            host_metrics
+            host_metrics,
+            idle_seconds,
+            fullscreen_active
         ])
         .build(tauri::generate_context!())
         .expect("error while building Volcore Host")

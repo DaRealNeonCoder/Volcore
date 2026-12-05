@@ -10,8 +10,15 @@ export type HubFile = { path: string; bytes: number; sha256: string };
 // Same rules as the host: one owner and one name, neither starting with a dot.
 const segment = /^(?!\.)[A-Za-z0-9._-]{1,96}$/;
 
+/** Accepts `owner/repo` or a pasted `https://huggingface.co/owner/repo...` URL. */
+export function normalizeRepoInput(text: string): string {
+  const trimmed = text.trim();
+  const match = /^(?:https?:\/\/)?(?:www\.)?huggingface\.co\/([^/?#]+\/[^/?#]+)(?:[/?#].*)?$/i.exec(trimmed);
+  return (match ? match[1] : trimmed).replace(/\/+$/, "");
+}
+
 export function validRepo(text: string): boolean {
-  const parts = text.split("/");
+  const parts = normalizeRepoInput(text).split("/");
   return parts.length === 2 && parts.every(part => segment.test(part));
 }
 

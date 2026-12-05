@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { policyFrom } from "./providerClient";
+import { policyFrom, zeroPolicy } from "./providerClient";
 import { sandboxProblem, type SandboxReport } from "./sandbox";
 
 const healthy: SandboxReport = {
@@ -8,8 +8,8 @@ const healthy: SandboxReport = {
 };
 const hw = { cpuName: "x", cpuCores: 8, ramTotalGb: 32, gpuName: "g", gpuMemoryGb: 8, storageTotalGb: 500, os: "Windows" };
 const resources = {
-  cpuLimit: 50, ramLimitGb: 8, gpuEnabled: true, storageLimitGb: 100, electricityRate: 0.1,
-  pauseOnInput: false, pauseOnFullscreen: true, maxGpuTemp: 80, maxCpuTemp: 85,
+  cpuLimit: 50, ramLimitGb: 8, gpuEnabled: true, electricityRate: 0.1,
+  pauseOnFullscreen: true, maxGpuTemp: 80, maxCpuTemp: 85,
 };
 
 describe("sharing policy", () => {
@@ -23,6 +23,17 @@ describe("sharing policy", () => {
   it("never offers a GPU the sandbox cannot expose", () => {
     expect(policyFrom(resources, hw, { ...healthy, gpu: false }).allowGpu).toBe(false);
     expect(policyFrom({ ...resources, gpuEnabled: false }, hw, healthy).allowGpu).toBe(false);
+  });
+
+  it("builds a zeroed policy when temporarily paused for temperature or fullscreen", () => {
+    expect(zeroPolicy()).toEqual({
+      maxCpusMilli: 0,
+      maxMemoryMb: 0,
+      maxScratchMb: 0,
+      maxTimeoutSecs: 0,
+      allowGpu: false,
+      allowEgress: false,
+    });
   });
 });
 

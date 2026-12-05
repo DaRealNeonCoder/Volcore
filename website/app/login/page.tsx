@@ -45,7 +45,7 @@ export default function LoginPage() {
           type="button"
           onClick={handleGoogleSignIn}
           disabled={isSigningIn}
-          className="mt-8 flex w-full items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-medium text-[#171821] transition hover:bg-[var(--volcano)]/10 disabled:cursor-wait disabled:opacity-60"
+          className="mt-8 flex w-full items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-medium text-[#171821] transition hover:bg-white/90 disabled:cursor-wait disabled:opacity-60"
         >
           {isSigningIn ? <LoaderCircle size={17} className="animate-spin" /> : null}
           {isSigningIn ? "Connecting to Google…" : "Continue with Google"}

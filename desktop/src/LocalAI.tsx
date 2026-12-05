@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import catalog from "./local-ai-models.json";
+import { volcoreSiteUrl } from "./services/config";
 import {
   fits,
   hubCacheName,
+  normalizeRepoInput,
   recommendFile,
   requiredMiB,
   validRepo,
@@ -12,20 +14,43 @@ import {
 } from "./services/localAiSource";
 
 type Device = { id: string; name: string; freeMib: number; totalMib: number };
-type Inventory = { devices: Device[]; installed: string[]; partial: string[]; error: string | null };
-type Status = { active: boolean; message: string };
+type RuntimeOrigin = "bundled" | "appManaged" | "systemPath";
+type RuntimeInfo = {
+  installed: boolean;
+  source: RuntimeOrigin | null;
+  canInstall: boolean;
+  installing: boolean;
+  message: string;
+  error: string | null;
+  downloadLabel: string | null;
+  downloadBytes: number | null;
+};
+type Inventory = { devices: Device[]; installed: string[]; partial: string[]; error: string | null; runtime?: RuntimeInfo };
+type Mode = "volunteer" | "inference";
+type Status = { active: boolean; message: string; mode?: Mode | null; ready?: boolean; endpoint?: string | null; runtime?: RuntimeInfo };
 type Lookup = { repo: string; revision: string; files: HubFile[] };
 type LocalFile = { name: string; path: string; bytes: number };
 type Tab = "standard" | "hub" | "local";
+type ChatMessage = { role: "user" | "assistant"; content: string; tokens?: number };
+type ChatResponse = { content: string; finishReason?: string | null; promptTokens?: number | null; completionTokens?: number | null };
 
+const modes: Record<Mode, string> = { volunteer: "Volunteer for swarm", inference: "Personal inference" };
 const tabs: Record<Tab, string> = { standard: "Standard", hub: "Hugging Face", local: "File on this PC" };
-const site = import.meta.env.VITE_VOLCORE_SITE_URL ||
-  (import.meta.env.DEV ? "http://localhost:3000" : "https://volcore.vercel.app");
+const runtimeOrigins: Record<RuntimeOrigin, string> = {
+  bundled: "bundled with Volcore Host",
+  appManaged: "installed in Volcore Host",
+  systemPath: "found on system PATH",
+};
+const site = volcoreSiteUrl;
+const siteHost = site.replace(/^https?:\/\//, "");
 const runtimeUrl = "https://github.com/ggml-org/llama.cpp/releases/tag/b12655";
 const gib = (mib: number) => (mib / 1024).toFixed(1);
 const gb = (bytes: number) => `${(bytes / 1e9).toFixed(2)} GB`;
 
-export function LocalAI({ sharing }: { sharing: boolean }) {
+/** `onManualChange` runs after the owner starts or stops local AI, so a schedule stops managing it. */
+export function LocalAI({ sharing, onManualChange }: { sharing: boolean; onManualChange: () => void }) {
+  const [mode, setMode] = useState<Mode>("volunteer");
+  const [portText, setPortText] = useState("11435");
   const [tab, setTab] = useState<Tab>("standard");
   const [inventory, setInventory] = useState<Inventory | null>(null);
   const [deviceId, setDevice] = useState("");
@@ -41,6 +66,11 @@ export function LocalAI({ sharing }: { sharing: boolean }) {
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
   const [revision, reload] = useState(0);
+  const [systemPrompt, setSystemPrompt] = useState("");
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [promptText, setPromptText] = useState("");
+  const [chatBusy, setChatBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -55,14 +85,18 @@ export function LocalAI({ sharing }: { sharing: boolean }) {
     let mounted = true;
     let timer: ReturnType<typeof setTimeout>;
     let wasActive = false;
+    let wasInstalling = false;
     async function poll() {
       try {
         const current = await invoke<Status>("local_ai_status");
         if (!mounted) return;
         setStatus(current);
-        // Refresh the cache listing when a download or run finishes.
-        if (wasActive && !current.active) reload(n => n + 1);
+        if (current.active && current.mode) setMode(current.mode);
+        const installing = Boolean(current.runtime?.installing);
+        // Refresh the cache and GPU listing when a download, runtime install, or run finishes.
+        if ((wasActive && !current.active) || (wasInstalling && !installing)) reload(n => n + 1);
         wasActive = current.active;
+        wasInstalling = installing;
       } catch (e) { if (mounted) setError(String(e)); }
       if (mounted) timer = setTimeout(poll, 1000);
     }
@@ -92,11 +126,18 @@ export function LocalAI({ sharing }: { sharing: boolean }) {
     : null;
   const installed = cacheFile !== null && !!inventory?.installed.includes(cacheFile);
   const partial = cacheFile !== null && !!inventory?.partial.includes(cacheFile);
-  const locked = busy || checking || status.active;
-  const blocked = !isTauri() ? "Open Volcore Host to use this GPU."
+  const runtime = status.runtime ?? inventory?.runtime;
+  const installingRuntime = Boolean(runtime?.installing);
+  const locked = busy || checking || status.active || installingRuntime;
+  const parsedPort = Number.parseInt(portText.trim(), 10);
+  const validPort = Number.isInteger(parsedPort) && parsedPort >= 1024 && parsedPort <= 65535;
+  const blocked = !isTauri() ? undefined
     : !inventory ? undefined
-    : !device ? "No GPU is available. Install a GPU build of llama.cpp, then refresh."
+    : installingRuntime ? "Installing the llama.cpp runtime…"
+    : runtime && !runtime.installed ? "Install the llama.cpp runtime above to enable Local AI."
+    : !device ? "No GPU is available. Install or reinstall a GPU build of llama.cpp, then refresh."
     : sharing ? "Pause marketplace sharing first. Local AI and sharing take turns on the GPU."
+    : mode === "inference" && !validPort ? "Choose a port between 1024 and 65535."
     : !source ? undefined
     : !fits(bytes, device.freeMib) ? "This model needs more free GPU memory than this device has. Choose a smaller model or quantization."
     : undefined;
@@ -109,13 +150,16 @@ export function LocalAI({ sharing }: { sharing: boolean }) {
     : tab === "hub" && lookup ? `https://huggingface.co/${lookup.repo}/tree/${lookup.revision}`
     : null;
 
+  const normalizedRepo = normalizeRepoInput(repoText);
+
   async function lookUp() {
+    if (!validRepo(repoText) || locked || !isTauri()) return;
     setChecking(true);
     setError("");
     setLookup(null);
     setHubPath("");
     try {
-      setLookup(await invoke<Lookup>("local_ai_hub_lookup", { repo: repoText.trim() }));
+      setLookup(await invoke<Lookup>("local_ai_hub_lookup", { repo: normalizedRepo }));
     } catch (e) {
       setError(String(e));
     } finally {
@@ -124,6 +168,7 @@ export function LocalAI({ sharing }: { sharing: boolean }) {
   }
 
   async function checkFile() {
+    if (!pathText.trim() || locked || !isTauri()) return;
     setChecking(true);
     setError("");
     setLocal(null);
@@ -136,14 +181,33 @@ export function LocalAI({ sharing }: { sharing: boolean }) {
     }
   }
 
+  async function installRuntime() {
+    if (installingRuntime || locked || !isTauri()) return;
+    setError("");
+    try {
+      await invoke("local_ai_install_runtime");
+      setStatus(await invoke<Status>("local_ai_status"));
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
   async function act(command: "local_ai_start" | "local_ai_stop" | "local_ai_remove") {
     if (command === "local_ai_start" && !source) return;
     setBusy(true);
     setError("");
     try {
-      if (command === "local_ai_start") await invoke(command, { site, device: device?.id ?? "", source });
-      else if (command === "local_ai_remove") await invoke(command, { source });
+      if (command === "local_ai_start") {
+        await invoke(command, {
+          site: mode === "volunteer" ? site : null,
+          device: device?.id ?? "",
+          source,
+          mode,
+          port: mode === "inference" ? parsedPort : null,
+        });
+      } else if (command === "local_ai_remove") await invoke(command, { source });
       else await invoke(command);
+      if (command !== "local_ai_remove") onManualChange();
       setStatus(await invoke<Status>("local_ai_status"));
       if (command === "local_ai_remove") reload(n => n + 1);
     } catch (e) {
@@ -153,21 +217,80 @@ export function LocalAI({ sharing }: { sharing: boolean }) {
     }
   }
 
+  async function sendChat() {
+    const text = promptText.trim();
+    if (!text || chatBusy || !status.ready) return;
+    const nextHistory: ChatMessage[] = [...messages, { role: "user", content: text }];
+    setMessages(nextHistory);
+    setPromptText("");
+    setChatBusy(true);
+    setError("");
+    try {
+      const payload = [
+        ...(systemPrompt.trim() ? [{ role: "system", content: systemPrompt.trim() }] : []),
+        ...nextHistory.map(m => ({ role: m.role, content: m.content })),
+      ];
+      const res = await invoke<ChatResponse>("local_ai_chat", {
+        request: { messages: payload, temperature: 0.7, maxTokens: 2048 },
+      });
+      setMessages([...nextHistory, {
+        role: "assistant",
+        content: res.content,
+        tokens: res.completionTokens ?? undefined,
+      }]);
+    } catch (e) {
+      setMessages(messages);
+      setPromptText(text);
+      setError(String(e));
+    } finally {
+      setChatBusy(false);
+    }
+  }
+
   return <section className="local-ai">
     <header className="page-header">
       <div>
         <h1>Local AI</h1>
-        <p>Use your GPU to write text assignments for the current swarm task. The task owner reviews every result before it counts.</p>
+        <p>Run a local model on your GPU for private personal inference and OpenAI-compatible API access, or volunteer it for the current swarm task. Local AI is non-paid.</p>
       </div>
     </header>
 
     <div className="panel">
-      {!isTauri() && <p>Open Volcore Host on your computer to use its GPU.</p>}
+      {!isTauri() && <p role="note" className="local-ai-warning">Open the Volcore Host desktop app to inspect your GPU and run local models.</p>}
       {isTauri() && !inventory && !error && <p>Checking llama.cpp and GPU memory…</p>}
-      {inventory?.error && <p role="alert" className="local-ai-warning">
-        {inventory.error} Install the Windows x64 Vulkan build of llama.cpp, extract it, and add the folder containing llama-server.exe to PATH.{" "}
-        <a href={runtimeUrl} target="_blank" rel="noreferrer">Download llama.cpp ↗</a>
-      </p>}
+      {isTauri() && runtime && !runtime.installed && <div role="note" className="local-ai-warning">
+        <p>
+          <strong>llama.cpp runtime not installed.</strong>{" "}
+          {runtime.canInstall
+            ? `Install the tested GPU runtime (${runtime.downloadLabel ?? "Vulkan"}, ${gb(runtime.downloadBytes ?? 0)}) inside Volcore Host—no manual extraction or PATH setup needed.`
+            : "Install a GPU build of llama.cpp and add the folder containing llama-server to PATH."}
+        </p>
+        <div className="local-ai-actions">
+          {runtime.canInstall && <button type="button" className="primary-button" disabled={locked} onClick={() => void installRuntime()}>
+            {installingRuntime ? "Installing runtime…" : "Install llama.cpp runtime"}
+          </button>}
+          <a href={runtimeUrl} target="_blank" rel="noreferrer">Manual download ↗</a>
+        </div>
+        {runtime.message && <p role="status" className="local-ai-status">{runtime.message}</p>}
+        {runtime.error && <p role="alert" className="local-ai-error">{runtime.error}</p>}
+      </div>}
+      {isTauri() && runtime?.installed && inventory?.error && <div role="alert" className="local-ai-warning">
+        <p>{inventory.error}</p>
+        <div className="local-ai-actions">
+          {runtime.canInstall && <button type="button" className="secondary-button" disabled={locked} onClick={() => void installRuntime()}>
+            {runtime.source === "appManaged" ? "Reinstall llama.cpp runtime" : "Install tested Vulkan runtime"}
+          </button>}
+          <a href={runtimeUrl} target="_blank" rel="noreferrer">Download llama.cpp ↗</a>
+        </div>
+        {runtime.installing && runtime.message && <p role="status" className="local-ai-status">{runtime.message}</p>}
+        {runtime.error && <p role="alert" className="local-ai-error">{runtime.error}</p>}
+      </div>}
+
+      <div className="filter-pills" role="group" aria-label="Local AI mode">
+        {(Object.keys(modes) as Mode[]).map(key => <button key={key} type="button"
+          className={mode === key ? "active" : undefined} aria-pressed={mode === key} disabled={locked}
+          onClick={() => { setMode(key); setError(""); }}>{modes[key]}</button>)}
+      </div>
 
       <div className="filter-pills" role="group" aria-label="Where the model comes from">
         {(Object.keys(tabs) as Tab[]).map(key => <button key={key} type="button"
@@ -194,17 +317,31 @@ export function LocalAI({ sharing }: { sharing: boolean }) {
             </select>
           </label>
         </>}
+        {mode === "inference" && <label>Local API port
+          <input type="number" min={1024} max={65535} value={portText} disabled={locked}
+            onChange={e => setPortText(e.target.value)} />
+        </label>}
       </div>
 
       {tab === "hub" && <>
         <div className="local-ai-row">
           <label>Hugging Face repository
-            <input type="text" value={repoText} placeholder="owner/model-GGUF" spellCheck={false} autoComplete="off"
-              disabled={locked} onChange={e => setRepoText(e.target.value)} />
+            <input type="text" value={repoText} placeholder="owner/model-GGUF or huggingface.co URL" spellCheck={false} autoComplete="off"
+              disabled={locked}
+              onChange={e => {
+                const value = e.target.value;
+                setRepoText(value);
+                if (lookup && normalizeRepoInput(value) !== lookup.repo) {
+                  setLookup(null);
+                  setHubPath("");
+                }
+              }}
+              onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); void lookUp(); } }} />
           </label>
-          <button className="secondary-button" type="button" disabled={locked || !isTauri() || !validRepo(repoText.trim())}
+          <button className="secondary-button" type="button" disabled={locked || !isTauri() || !validRepo(repoText)}
             onClick={() => void lookUp()}>{checking ? "Looking up…" : "Look up files"}</button>
         </div>
+        {repoText.trim() && !validRepo(repoText) && <p className="local-ai-hint">Enter a public repository as <code>owner/model-GGUF</code> or paste its Hugging Face URL.</p>}
         {lookup && <>
           <div className="local-ai-fields">
             <label className="local-ai-wide">GGUF file
@@ -223,7 +360,13 @@ export function LocalAI({ sharing }: { sharing: boolean }) {
         <div className="local-ai-row">
           <label>Full path to a .gguf file
             <input type="text" value={pathText} placeholder="C:\Models\model.Q4_K_M.gguf" spellCheck={false} autoComplete="off"
-              disabled={locked} onChange={e => setPathText(e.target.value)} />
+              disabled={locked}
+              onChange={e => {
+                const value = e.target.value;
+                setPathText(value);
+                if (local && value.trim() !== local.path) setLocal(null);
+              }}
+              onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); void checkFile(); } }} />
           </label>
           <button className="secondary-button" type="button" disabled={locked || !isTauri() || !pathText.trim()}
             onClick={() => void checkFile()}>{checking ? "Checking…" : "Check file"}</button>
@@ -241,14 +384,16 @@ export function LocalAI({ sharing }: { sharing: boolean }) {
         {cacheNote}{modelCard && <> <a href={modelCard} target="_blank" rel="noreferrer">Model card and license ↗</a></>}
       </p>
       <p className="local-ai-hint">
-        While it runs, the model reads public assignment text and accepted findings from {site}. It stops when you stop it or the task ends.
+        {mode === "volunteer"
+          ? `While it runs, the model reads public assignment text and accepted findings from ${siteHost}. It stops when you stop it or the task ends.`
+          : `When started, runs a private OpenAI-compatible server on http://127.0.0.1:${validPort ? parsedPort : 11435}/v1 (model "volcore") and opens the local chat panel below. Nothing is sent to ${siteHost}.`}
       </p>
 
       {tab === "hub" && source && <p role="note" className="local-ai-warning">
-        Hugging Face model. Volcore does not review it. Check its license and model card before you volunteer it.
+        Hugging Face model. Volcore does not review it.{mode === "volunteer" ? " Check its license and model card before you volunteer it." : " Check its license and model card before running it."}
       </p>}
       {tab === "local" && source && <p role="note" className="local-ai-warning">
-        File on this PC. Volcore does not review it. Its evidence records the SHA-256, not the file name or folder.
+        File on this PC. Volcore does not review it.{mode === "volunteer" ? " Its evidence records the SHA-256, not the file name or folder." : ""}
       </p>}
       {blocked && !status.active && <p role="note" className="local-ai-warning">{blocked}</p>}
       {!source && !status.active && tab === "hub" && <p className="local-ai-hint">Look up a repository, then choose a file.</p>}
@@ -257,15 +402,77 @@ export function LocalAI({ sharing }: { sharing: boolean }) {
       <div className="local-ai-actions">
         {status.active
           ? <button className="primary-button" disabled={busy} onClick={() => void act("local_ai_stop")}>Stop local AI</button>
-          : <button className="primary-button" disabled={locked || !source || !!blocked} onClick={() => void act("local_ai_start")}>
-              {installed || tab === "local" ? "Volunteer for this task" : "Download and volunteer"}
+          : <button className="primary-button" disabled={!isTauri() || locked || !source || !!blocked} onClick={() => void act("local_ai_start")}>
+              {mode === "volunteer"
+                ? (installed || tab === "local" ? "Volunteer for this task" : "Download and volunteer")
+                : (installed || tab === "local" ? "Start local inference" : "Download and start inference")}
             </button>}
         <button className="secondary-button" disabled={locked || !isTauri()} onClick={() => reload(n => n + 1)}>Refresh hardware</button>
         {tab !== "local" && (installed || partial) && <button className="secondary-button" disabled={locked}
           onClick={() => { if (window.confirm("Remove this model from your cache?")) void act("local_ai_remove"); }}>Remove download</button>}
       </div>
       {status.message && <p role="status" className="local-ai-status">{status.message}</p>}
+      {runtime?.installed && runtime.source && !inventory?.error && <p className="local-ai-hint">Inference engine: llama.cpp ({runtimeOrigins[runtime.source]}).</p>}
       {error && <p role="alert" className="local-ai-error">{error}</p>}
     </div>
+
+    {status.active && status.mode === "inference" && (
+      <div className="panel local-ai-chat">
+        <div className="local-ai-chat-header">
+          <div>
+            <h2>Personal Inference Chat</h2>
+            <p className="local-ai-hint">
+              {status.ready && status.endpoint
+                ? <>OpenAI-compatible endpoint: <code>{status.endpoint}</code> · model <code>volcore</code></>
+                : "Waiting for the model to finish loading onto the GPU…"}
+            </p>
+          </div>
+          <div className="local-ai-actions">
+            {status.endpoint && <button type="button" className="secondary-button" onClick={() => {
+              void navigator.clipboard.writeText(status.endpoint ?? "");
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            }}>{copied ? "Copied" : "Copy URL"}</button>}
+            {messages.length > 0 && <button type="button" className="secondary-button" disabled={chatBusy}
+              onClick={() => setMessages([])}>Clear chat</button>}
+          </div>
+        </div>
+
+        <label>System prompt (optional)
+          <input type="text" value={systemPrompt} placeholder="You are a helpful assistant."
+            disabled={chatBusy} onChange={e => setSystemPrompt(e.target.value)} />
+        </label>
+
+        <div className="local-ai-messages" aria-live="polite">
+          {messages.length === 0
+            ? <p className="local-ai-hint">Send a message below to test the model locally.</p>
+            : messages.map((m, i) => (
+              <div key={i} className={`local-ai-msg local-ai-msg-${m.role}`}>
+                <span className="local-ai-msg-role">
+                  {m.role === "user" ? "You" : "Model"}{m.tokens ? ` · ${m.tokens} tokens` : ""}
+                </span>
+                <pre className="local-ai-msg-body">{m.content}</pre>
+              </div>
+            ))}
+          {chatBusy && <p className="local-ai-hint">Generating…</p>}
+        </div>
+
+        <div className="local-ai-row">
+          <label className="local-ai-wide">Prompt
+            <textarea rows={3} value={promptText} placeholder={status.ready ? "Ask anything… (Enter to send, Shift+Enter for newline)" : "Model is loading…"}
+              disabled={!status.ready || chatBusy}
+              onChange={e => setPromptText(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  void sendChat();
+                }
+              }} />
+          </label>
+          <button type="button" className="primary-button" disabled={!status.ready || chatBusy || !promptText.trim()}
+            onClick={() => void sendChat()}>{chatBusy ? "Sending…" : "Send"}</button>
+        </div>
+      </div>
+    )}
   </section>;
 }

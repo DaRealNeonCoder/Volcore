@@ -1,3 +1,5 @@
+import type { AutomationRule } from "./services/automation";
+
 export type Page = "overview" | "local-ai" | "resources" | "jobs" | "earnings" | "activity" | "settings";
 
 export type SharingState = "not-configured" | "ready" | "working" | "paused";
@@ -8,9 +10,7 @@ export interface ResourceConfig {
   cpuLimit: number;
   ramLimitGb: number;
   gpuEnabled: boolean;
-  storageLimitGb: number;
   electricityRate: number;
-  pauseOnInput: boolean;
   pauseOnFullscreen: boolean;
   maxGpuTemp: number;
   maxCpuTemp: number;
@@ -50,7 +50,6 @@ export interface Job {
   allocation: string;
   progress: number | null;
   earnings: number;
-  demo: boolean;
   detail: string;
 }
 
@@ -80,6 +79,10 @@ export interface PersistedPreferences {
   hardwareFingerprint: string | null;
   /** Run the owner's Salad app while Volcore is connected and no Volcore job needs the GPU. */
   saladBackup: boolean;
+  /** Start marketplace sharing when the app opens, once the hardware check has passed. */
+  startSharingOnLaunch: boolean;
+  /** Schedules. When windows overlap, the first enabled rule in the list that is open wins the GPU. */
+  automation: AutomationRule[];
 }
 
 export interface HardwareFingerprint {

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { SwarmStatus } from "@/lib/swarm-types";
+import { VolcoreIcon } from "@/components/volcore-icon";
 
 const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" });
 
@@ -39,11 +40,11 @@ export function SwarmProgress({ initial }: { initial: SwarmStatus | null }) {
     <div className="mx-auto flex min-h-svh max-w-5xl flex-col px-6 sm:px-12">
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 py-6">
         <Link href="/" className="flex items-center gap-3 text-lg font-semibold tracking-tight">
-          <span aria-hidden="true" className="grid size-8 place-items-center rounded-lg bg-white text-sm font-black text-[#171820]">V/</span>Volcore
+          <VolcoreIcon className="size-8 shrink-0" />Volcore
         </Link>
         <nav aria-label="Primary" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-[#b8b8c2]">
-          <Link href="/how-it-works" className="hover:text-white">How it works</Link>
           <Link href="/marketplace" className="hover:text-white">Marketplace</Link>
+          <Link href="/developers" className="hover:text-white">API Reference</Link>
           <Link href="/download" className="hover:text-white">Download</Link>
           <a href="/join.txt" className="text-[#dedee4] underline decoration-white/25 underline-offset-4 hover:text-white">Volunteer protocol</a>
         </nav>

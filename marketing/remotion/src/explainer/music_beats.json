@@ -1,0 +1,252 @@
+{
+ "segments": [
+  {
+   "start": 0.0,
+   "end": 15.64,
+   "style": "hype_cyber",
+   "track": "twelve_speed",
+   "bpm": 173.9,
+   "energy": 1.0
+  },
+  {
+   "start": 15.64,
+   "end": 20.516,
+   "style": "deadpan_idle",
+   "track": "none",
+   "bpm": 0.0,
+   "energy": 0.0
+  },
+  {
+   "start": 20.516,
+   "end": 39.767,
+   "style": "campfire_lofi",
+   "track": "blossom",
+   "bpm": 137.9,
+   "energy": 0.72
+  },
+  {
+   "start": 39.767,
+   "end": 41.767,
+   "style": "volcore_hero",
+   "track": "none",
+   "bpm": 0.0,
+   "energy": 0.0
+  },
+  {
+   "start": 41.767,
+   "end": 63.037,
+   "style": "campfire_lofi",
+   "track": "chill_day",
+   "bpm": 80.0,
+   "energy": 0.78
+  },
+  {
+   "start": 63.017,
+   "end": 66.267,
+   "style": "tension_pulse",
+   "track": "chill_day",
+   "bpm": 80.0,
+   "energy": 0.35
+  },
+  {
+   "start": 66.267,
+   "end": 77.733,
+   "style": "curious_pluck",
+   "track": "lemon_tea",
+   "bpm": 90.2,
+   "energy": 0.78
+  },
+  {
+   "start": 77.733,
+   "end": 103.7,
+   "style": "vast_grind",
+   "track": "copycat",
+   "bpm": 111.1,
+   "energy": 0.92
+  },
+  {
+   "start": 103.7,
+   "end": 108.0,
+   "style": "bleak_drone",
+   "track": "none",
+   "bpm": 0.0,
+   "energy": 0.0
+  },
+  {
+   "start": 108.0,
+   "end": 124.767,
+   "style": "bleak_deflated",
+   "track": "dont_leave",
+   "bpm": 90.9,
+   "energy": 0.48
+  },
+  {
+   "start": 124.767,
+   "end": 133.819,
+   "style": "salad_cheer",
+   "track": "classique",
+   "bpm": 122.4,
+   "energy": 0.95
+  },
+  {
+   "start": 133.819,
+   "end": 136.133,
+   "style": "tension_pulse",
+   "track": "none",
+   "bpm": 0.0,
+   "energy": 0.0
+  },
+  {
+   "start": 136.133,
+   "end": 158.883,
+   "style": "skeptic_funk",
+   "track": "lemon_tea",
+   "bpm": 90.2,
+   "energy": 0.78
+  },
+  {
+   "start": 158.883,
+   "end": 159.883,
+   "style": "tension_pulse",
+   "track": "none",
+   "bpm": 0.0,
+   "energy": 0.0
+  },
+  {
+   "start": 159.883,
+   "end": 185.633,
+   "style": "volcore_hero",
+   "track": "arpy",
+   "bpm": 116.5,
+   "energy": 0.92
+  },
+  {
+   "start": 185.633,
+   "end": 205.083,
+   "style": "tension_pulse",
+   "track": "copycat",
+   "bpm": 111.1,
+   "energy": 0.72
+  },
+  {
+   "start": 205.083,
+   "end": 230.933,
+   "style": "volcore_hero",
+   "track": "copycat",
+   "bpm": 111.1,
+   "energy": 0.94
+  },
+  {
+   "start": 230.933,
+   "end": 257.167,
+   "style": "bouncy_groove",
+   "track": "the_process",
+   "bpm": 87.0,
+   "energy": 0.84
+  },
+  {
+   "start": 257.167,
+   "end": 286.033,
+   "style": "campfire_lofi",
+   "track": "chill_day",
+   "bpm": 80.0,
+   "energy": 0.72
+  },
+  {
+   "start": 286.033,
+   "end": 288.033,
+   "style": "hype_cyber",
+   "track": "none",
+   "bpm": 0.0,
+   "energy": 0.0
+  },
+  {
+   "start": 288.033,
+   "end": 304.733,
+   "style": "curious_pluck",
+   "track": "classique",
+   "bpm": 122.4,
+   "energy": 0.88
+  },
+  {
+   "start": 304.733,
+   "end": 326.7,
+   "style": "curious_pluck",
+   "track": "arpy",
+   "bpm": 116.5,
+   "energy": 0.8
+  },
+  {
+   "start": 326.7,
+   "end": 367.1,
+   "style": "chaos_swarm",
+   "track": "twelve_speed",
+   "bpm": 173.9,
+   "energy": 1.0
+  },
+  {
+   "start": 367.1,
+   "end": 373.186,
+   "style": "bleak_drone",
+   "track": "dont_leave",
+   "bpm": 90.9,
+   "energy": 0.35
+  },
+  {
+   "start": 373.186,
+   "end": 378.8,
+   "style": "silence",
+   "track": "none",
+   "bpm": 0.0,
+   "energy": 0.0
+  },
+  {
+   "start": 378.8,
+   "end": 416.067,
+   "style": "chaos_swarm",
+   "track": "doctor_momentum",
+   "bpm": 133.3,
+   "energy": 0.95
+  },
+  {
+   "start": 416.067,
+   "end": 445.367,
+   "style": "cinematic_swell",
+   "track": "dont_leave",
+   "bpm": 90.9,
+   "energy": 0.86
+  },
+  {
+   "start": 445.367,
+   "end": 477.833,
+   "style": "volcore_hero",
+   "track": "copycat",
+   "bpm": 111.1,
+   "energy": 0.9
+  },
+  {
+   "start": 477.833,
+   "end": 509.9,
+   "style": "bouncy_groove",
+   "track": "the_process",
+   "bpm": 87.0,
+   "energy": 0.86
+  },
+  {
+   "start": 509.9,
+   "end": 548.1,
+   "style": "volcore_hero",
+   "track": "doctor_momentum",
+   "bpm": 133.3,
+   "energy": 0.98
+  },
+  {
+   "start": 548.1,
+   "end": 568.867,
+   "style": "campfire_lofi",
+   "track": "chill_day",
+   "bpm": 80.0,
+   "energy": 0.72
+  }
+ ]
+}

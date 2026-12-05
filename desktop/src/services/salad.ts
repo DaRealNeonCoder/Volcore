@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { isNativeShell } from "./hardware";
 
 /** What the Salad backup is doing, as reported by the native host. */
 export type SaladPhase = "off" | "earning" | "paused-for-job" | "error";
@@ -15,17 +16,34 @@ export interface SaladStatus {
   message: string;
 }
 
-export const saladStatus = () => invoke<SaladStatus>("salad_status");
-export const setSaladBackup = (enabled: boolean) => invoke<void>("salad_set_backup", { enabled });
+const browserSaladStatus: SaladStatus = {
+  installed: false,
+  backupOn: false,
+  saladRunning: false,
+  gpuUsedMib: null,
+  gpuIdle: false,
+  jobRunning: false,
+  phase: "off",
+  message: "Salad backup is managed inside the Volcore Host desktop app.",
+};
+
+export const saladStatus = async () =>
+  isNativeShell() ? invoke<SaladStatus>("salad_status") : browserSaladStatus;
+export const setSaladBackup = async (enabled: boolean) => {
+  if (!isNativeShell()) return;
+  return invoke<void>("salad_set_backup", { enabled });
+};
 
 /** Fires whenever the native host's Salad state changes (not on every poll). */
-export function onSaladStatus(handler: (status: SaladStatus) => void): Promise<UnlistenFn> {
+export async function onSaladStatus(handler: (status: SaladStatus) => void): Promise<UnlistenFn> {
+  if (!isNativeShell()) return () => undefined;
   return listen<SaladStatus>("salad-status", (event) => handler(event.payload));
 }
 
 /** Short badge for the Settings card. */
 export function saladBadge(status: SaladStatus | null): string {
   if (!status) return "Checking";
+  if (status.message.includes("desktop app")) return "Desktop only";
   if (!status.installed && !status.saladRunning) return "Not installed";
   if (!status.backupOn) return "Off";
   if (status.phase === "error") return "Needs attention";

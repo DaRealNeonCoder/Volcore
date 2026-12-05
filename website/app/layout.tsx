@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { SiteHeader } from "@/components/site-header";
+import { TopLoadingBar } from "@/components/top-loading-bar";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -11,8 +12,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="en">
       <body>
+        <TopLoadingBar />
         <SiteHeader />
-        <main>{children}</main>
+        {children}
       </body>
     </html>
   );

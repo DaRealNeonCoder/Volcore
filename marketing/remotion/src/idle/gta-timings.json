@@ -1,0 +1,267 @@
+{
+ "duration": 18.752,
+ "scenes": [
+  {
+   "name": "hook",
+   "words": [
+    {
+     "text": "Your",
+     "phrase": 0,
+     "start": 0.3,
+     "end": 0.391
+    },
+    {
+     "text": "GPU",
+     "phrase": 0,
+     "start": 0.404,
+     "end": 1.055
+    },
+    {
+     "text": "can",
+     "phrase": 0,
+     "start": 1.055,
+     "end": 1.172
+    },
+    {
+     "text": "help",
+     "phrase": 0,
+     "start": 1.172,
+     "end": 1.42
+    },
+    {
+     "text": "decompile",
+     "phrase": 1,
+     "start": 1.485,
+     "end": 2.149
+    },
+    {
+     "text": "GTA",
+     "phrase": 1,
+     "start": 2.162,
+     "end": 2.735
+    },
+    {
+     "text": "6.",
+     "phrase": 1,
+     "start": 2.735,
+     "end": 3.308
+    }
+   ],
+   "start": 0.0,
+   "end": 3.708
+  },
+  {
+   "name": "idle",
+   "words": [
+    {
+     "text": "Right",
+     "phrase": 0,
+     "start": 4.108,
+     "end": 4.264
+    },
+    {
+     "text": "now,",
+     "phrase": 0,
+     "start": 4.264,
+     "end": 4.642
+    },
+    {
+     "text": "it's",
+     "phrase": 1,
+     "start": 4.863,
+     "end": 4.954
+    },
+    {
+     "text": "probably",
+     "phrase": 1,
+     "start": 4.954,
+     "end": 5.345
+    },
+    {
+     "text": "just",
+     "phrase": 1,
+     "start": 5.358,
+     "end": 5.54
+    },
+    {
+     "text": "sitting",
+     "phrase": 1,
+     "start": 5.54,
+     "end": 5.814
+    },
+    {
+     "text": "idle.",
+     "phrase": 1,
+     "start": 5.814,
+     "end": 6.204
+    }
+   ],
+   "start": 3.708,
+   "end": 6.954
+  },
+  {
+   "name": "host",
+   "words": [
+    {
+     "text": "With",
+     "phrase": 0,
+     "start": 7.354,
+     "end": 7.484
+    },
+    {
+     "text": "Volcore,",
+     "phrase": 0,
+     "start": 7.497,
+     "end": 8.161
+    },
+    {
+     "text": "it",
+     "phrase": 1,
+     "start": 8.435,
+     "end": 8.474
+    },
+    {
+     "text": "can",
+     "phrase": 1,
+     "start": 8.474,
+     "end": 8.591
+    },
+    {
+     "text": "run",
+     "phrase": 1,
+     "start": 8.591,
+     "end": 8.773
+    },
+    {
+     "text": "an",
+     "phrase": 1,
+     "start": 8.773,
+     "end": 8.878
+    },
+    {
+     "text": "AI",
+     "phrase": 1,
+     "start": 8.982,
+     "end": 9.372
+    },
+    {
+     "text": "model",
+     "phrase": 1,
+     "start": 9.372,
+     "end": 9.815
+    },
+    {
+     "text": "right",
+     "phrase": 2,
+     "start": 10.023,
+     "end": 10.219
+    },
+    {
+     "text": "on",
+     "phrase": 2,
+     "start": 10.219,
+     "end": 10.31
+    },
+    {
+     "text": "your",
+     "phrase": 2,
+     "start": 10.31,
+     "end": 10.401
+    },
+    {
+     "text": "PC,",
+     "phrase": 2,
+     "start": 10.414,
+     "end": 11.013
+    },
+    {
+     "text": "and",
+     "phrase": 3,
+     "start": 11.456,
+     "end": 11.612
+    },
+    {
+     "text": "join",
+     "phrase": 3,
+     "start": 11.625,
+     "end": 11.885
+    },
+    {
+     "text": "the",
+     "phrase": 3,
+     "start": 11.898,
+     "end": 11.951
+    },
+    {
+     "text": "swarm",
+     "phrase": 3,
+     "start": 11.964,
+     "end": 12.289
+    },
+    {
+     "text": "working",
+     "phrase": 3,
+     "start": 12.302,
+     "end": 12.641
+    },
+    {
+     "text": "on",
+     "phrase": 3,
+     "start": 12.654,
+     "end": 12.771
+    },
+    {
+     "text": "GTA",
+     "phrase": 3,
+     "start": 12.771,
+     "end": 13.318
+    },
+    {
+     "text": "6.",
+     "phrase": 3,
+     "start": 13.318,
+     "end": 13.93
+    }
+   ],
+   "start": 6.954,
+   "end": 14.43
+  },
+  {
+   "name": "community",
+   "words": [
+    {
+     "text": "Every",
+     "phrase": 0,
+     "start": 14.83,
+     "end": 15.051
+    },
+    {
+     "text": "GPU",
+     "phrase": 0,
+     "start": 15.051,
+     "end": 15.663
+    },
+    {
+     "text": "helps.",
+     "phrase": 0,
+     "start": 15.676,
+     "end": 16.236
+    },
+    {
+     "text": "Join",
+     "phrase": 1,
+     "start": 16.666,
+     "end": 16.939
+    },
+    {
+     "text": "us.",
+     "phrase": 1,
+     "start": 16.939,
+     "end": 17.252
+    }
+   ],
+   "start": 14.43,
+   "end": 18.752
+  }
+ ]
+}

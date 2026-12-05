@@ -29,7 +29,7 @@ export default function DownloadPage() {
                 href={WINDOWS_RELEASES_URL}
                 target="_blank"
                 rel="noreferrer"
-                className="group mt-8 inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-sm font-medium text-[var(--volcano)] transition hover:bg-[var(--volcano)]/10"
+                className="group mt-8 inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-sm font-medium text-[#171821] transition hover:bg-white/90"
               >
                 <Download size={16} />
                 Download for Windows
@@ -60,8 +60,8 @@ export default function DownloadPage() {
               <div className="flex items-start gap-3 py-4 last:pb-0">
                 <Check size={17} className="mt-0.5 shrink-0 text-emerald-400" />
                 <div>
-                  <p className="text-sm font-medium text-white">Live host mode, with a demo mode</p>
-                  <p className="mt-1 text-xs leading-5 text-[#858691]">Live mode reads this machine's hardware and joins the Volcore network. Demo mode shows sample data so you can explore the app without connecting.</p>
+                  <p className="text-sm font-medium text-white">Verified hardware and sandboxed jobs</p>
+                  <p className="mt-1 text-xs leading-5 text-[#858691]">Reads your machine&apos;s real hardware, runs marketplace workloads inside an isolated WSL2 sandbox, and supports Local AI for personal inference and swarm volunteering.</p>
                 </div>
               </div>
             </div>
@@ -71,7 +71,7 @@ export default function DownloadPage() {
         <section id="local-ai" className="mx-auto mt-4 max-w-[1240px] scroll-mt-6 rounded-3xl border border-white/10 bg-[#15161d] p-6 sm:p-8">
           <h2 className="text-xl font-medium text-white">Volunteer a GPU for a swarm</h2>
           <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm leading-6 text-[#b8b8c2]">
-            <li>Install a GPU build of llama.cpp. On Windows, extract the x64 Vulkan archive and add the folder containing llama-server.exe to PATH. <a className="underline" href="https://github.com/ggml-org/llama.cpp/releases/tag/b12655">Tested runtime ↗</a></li>
+            <li>Open <strong>Local AI</strong> in Volcore Host and click <strong>Install llama.cpp runtime</strong> to install the tested Windows Vulkan build directly inside Volcore—no manual extraction or <code>PATH</code> setup needed. A custom or CUDA build on <code>PATH</code> also works. <a className="underline" href="https://github.com/ggml-org/llama.cpp/releases/tag/b12655">Tested runtime ↗</a></li>
             <li>Open Local AI in Volcore Host, choose your GPU, and pick a model. The host suggests a standard Qwen model that fits the memory free on that device. You can also use a single-file GGUF from Hugging Face or a file on your computer; Volcore does not review those.</li>
             <li>Choose Download and volunteer. The host checks the weights and runs the model locally. Stop local AI at any time to release your GPU.</li>
           </ol>

@@ -1,0 +1,440 @@
+{
+  "note": "Volcore YouTube explainer. Edit lines here, then run scripts/make_explainer_timeline.py and scripts/make_music_explainer.py. *word* marks a highlighted word. A line object can add hold (extra seconds). Sources: marketing/edit/volcore-explainer/research.md.",
+  "scenes": [
+    {
+      "id": "fronts",
+      "chapter": "Intro",
+      "v": "TwoFronts",
+      "src": "GTA 6 Xbox Series X capture: MotoGamesTV; pequalnp.com",
+      "lines": [
+        "Right now, thousands of people are using AI to port *GTA 6* to PC,",
+        "while an open fleet of agents attacks *P vs NP* — a 50-year-old math problem",
+        {
+          "t": "that undermines *crypto*, *encryption*, and basically all of *telecommunications*.",
+          "hold": 0.25
+        }
+      ]
+    },
+    {
+      "id": "idle",
+      "v": "IdleGpu",
+      "lines": [
+        {
+          "t": "Meanwhile, the graphics card in your PC is sitting there *doing nothing*.",
+          "hold": 0.3
+        },
+        {
+          "t": "Even though you could be *renting it out* — or *lending it* to problems like these.",
+          "hold": 0.45
+        }
+      ]
+    },
+    {
+      "id": "intro",
+      "v": "TitleCard",
+      "lines": [
+        "And that's how I went down this *rabbit hole*:",
+        "I have a gaming PC that sits *idle* most of the day,",
+        "and I wanted it to be doing *something* —",
+        {
+          "t": "especially since GPUs are *so expensive*.",
+          "hold": 0.35
+        }
+      ]
+    },
+    {
+      "id": "ch1",
+      "chapter": "The marketplace: the original idea",
+      "v": "SectionStinger",
+      "dur": 2.0,
+      "props": {
+        "n": "01",
+        "kicker": "PART 01",
+        "title": "The marketplace",
+        "sub": "The original idea",
+        "mood": "orange"
+      }
+    },
+    {
+      "id": "day",
+      "v": "DayClock",
+      "src": "Idle hours: a typical estimate from host Max Voltage",
+      "lines": [
+        "Think about it: a gaming PC sits idle for roughly *16 hours* every day.",
+        "While you're asleep, or away at work or school, all that hardware just sits there."
+      ]
+    },
+    {
+      "id": "demand",
+      "v": "Demand",
+      "lines": [
+        "At the same time, there's a massive *GPU shortage* and prices are through the roof,",
+        "so renting out the card you already own feels like it should be easy.",
+        {
+          "t": "Except when I looked into it, it *wasn't*.",
+          "hold": 0.4
+        }
+      ]
+    },
+    {
+      "id": "doors",
+      "v": "TwoDoors",
+      "lines": [
+        "Anyone trying to rent out a gaming PC basically runs into two doors:",
+        {
+          "t": "either a marketplace built for *pros*,",
+          "hold": 0.35
+        },
+        {
+          "t": "or a consumer app built for *everyone else*.",
+          "hold": 0.25
+        }
+      ]
+    },
+    {
+      "id": "vast",
+      "chapter": "Why renting out a GPU is hard today",
+      "v": "VastWalls",
+      "src": "vast.ai/hosting; Max Voltage (YouTube, sponsored by Salad); Vast.ai hosting docs",
+      "lines": [
+        "Take *Vast.ai* — hosts set their own price, and well-run rigs can earn decently.",
+        "To get there, though, you first have to install *Ubuntu Linux*,",
+        "dig into *BIOS settings* most people have never touched,",
+        "have around *500 Mbps* just to pass verification reliably,",
+        "fight *CGNAT* or a locked ISP router to open ports,",
+        "and keep tweaking your own price so the rig doesn't sit empty or lose money."
+      ]
+    },
+    {
+      "id": "quote",
+      "v": "Quote",
+      "props": {
+        "q": "Hosting on Vast is work.",
+        "who": "Max Voltage",
+        "role": "runs 36 GPUs on Vast.ai"
+      },
+      "lines": [
+        "As one host running 36 GPUs on Vast put it bluntly:",
+        {
+          "t": "\"Hosting on Vast is *work*.\"",
+          "hold": 0.5
+        }
+      ]
+    },
+    {
+      "id": "unverified",
+      "v": "Unverified",
+      "src": "BearMarketMiner, \"My Vast.AI Rigs Only Made $230 in Month 1\" (YouTube)",
+      "lines": [
+        "And if your connection keeps you *unverified*, people barely touch your rig —",
+        {
+          "t": "one host's five RTX 5090s only made about *$250* their entire first month…",
+          "hold": 0.25
+        },
+        {
+          "t": "Five RTX 5090s cost around *$10,000*…",
+          "hold": 0.5
+        }
+      ]
+    },
+    {
+      "id": "salad",
+      "v": "SaladSteps",
+      "src": "salad.com",
+      "lines": [
+        "So I looked at the other side, *Salad*, where you just install, sign in, and click start.",
+        {
+          "t": "It really is that easy… *right?*",
+          "hold": 0.35
+        },
+        {
+          "t": "*WRONG.* You lose *control*.",
+          "hold": 0.45
+        }
+      ]
+    },
+    {
+      "id": "rates",
+      "v": "Rates",
+      "src": "Max Voltage's own RTX 4090 figures, normal demand (YouTube, sponsored by Salad)",
+      "lines": [
+        "One host clocked the exact same RTX 4090 at *25¢ an hour* on Vast,",
+        "versus about *18¢* on Salad,",
+        "because Salad picks the jobs and sets the rate for you."
+      ]
+    },
+    {
+      "id": "tradeoff",
+      "chapter": "The trade-off nobody fixes",
+      "v": "Tradeoff",
+      "lines": [
+        "So you're stuck choosing between *hard* with control, or *easy* without it —",
+        "and either way, a stranger's code is running on the same PC you use.",
+        {
+          "t": "I wanted to build for the *empty corner*:",
+          "hold": 0.2
+        },
+        {
+          "t": "as simple as an app, with *you* getting all the control.",
+          "hold": 0.35
+        }
+      ]
+    },
+    {
+      "id": "host",
+      "chapter": "How the Volcore marketplace works",
+      "v": "HostApp",
+      "lines": [
+        "That's how the first half of Volcore started: *one Windows app*.",
+        "Nobody wants to wrestle their router or nuke Windows for Linux — so the app just *connects itself*.",
+        "And since it's still your daily PC, I added hard caps for GPU, CPU, RAM, and heat,",
+        "plus a toggle that *pauses sharing* the moment you launch a fullscreen game."
+      ]
+    },
+    {
+      "id": "boxes",
+      "v": "Boxes",
+      "src": "Volcore SECURITY.md and sandbox end-to-end tests",
+      "lines": [
+        "As I was making it, the first problem I hit early on was *security*:",
+        "letting strangers rent your PC means someone could send *malicious code* straight to your machine.",
+        "I researched how Vast and Salad survive that, and both isolate jobs inside a *VM* — basically a separate computer trapped inside your own.",
+        "So I wrapped every job in a Linux VM with a locked-down container inside it, seeing *zero* Windows drives",
+        "and with the network cut off by default so it can't poke at your home router."
+      ]
+    },
+    {
+      "id": "gates",
+      "v": "Gates",
+      "lines": [
+        "Even inside that box, I didn't want tampered payloads sneaking through, so nothing starts until it clears *five checks*:",
+        "a valid signature, a pinned image, your limits, a brand-new job ID, and an untouched VM."
+      ]
+    },
+    {
+      "id": "saladok",
+      "v": "SaladHandoff",
+      "lines": [
+        "I was also worried early on that we'd have way more *supply* than *demand* — leaving hosts waiting around for jobs.",
+        "So I built a *Salad backup* in: Salad earns between jobs, pauses for a Volcore job, and starts right back up."
+      ]
+    },
+    {
+      "id": "billing",
+      "v": "Billing",
+      "lines": [
+        "On the renter side, I needed per-minute billing that wouldn't overcharge anyone,",
+        "so it holds the max cost up front and sends every unused cent back when the job finishes."
+      ]
+    },
+    {
+      "id": "honest",
+      "v": "Honest",
+      "lines": [
+        "Before we move on, I'll be straight with you — this space is full of fake income claims.",
+        "Volcore was in beta before, and this video marks our *1.0 launch* — payouts are going live soon, so we don't have full income numbers yet.",
+        "I won't pretend we already beat Vast or Salad on raw earnings —",
+        "but we're aiming for a tiny *~1% cut*, way smaller than Salad's,",
+        {
+          "t": "without any of Vast's brutal setup: just download, sign in, and click *Start*.",
+          "hold": 0.4
+        }
+      ]
+    },
+    {
+      "id": "ch2",
+      "chapter": "Volunteer AI: P vs NP and GTA 6",
+      "v": "SectionStinger",
+      "dur": 2.0,
+      "props": {
+        "n": "02",
+        "kicker": "PLOT TWIST",
+        "title": "Volunteer AI",
+        "sub": "The part I didn't plan",
+        "mood": "purple"
+      }
+    },
+    {
+      "id": "november",
+      "v": "November",
+      "lines": [
+        "That marketplace was the entire roadmap — until *November* threw a wrench in it.",
+        "Watching the *P vs NP* agent swarm and the *GTA 6* PC port blow up got me hyped —",
+        "I wanted people to be able to point their *agents* and *GPUs* straight at projects like those."
+      ]
+    },
+    {
+      "id": "pnp",
+      "v": "Sudoku",
+      "lines": [
+        "First, take *P vs NP*.",
+        "Think of a Sudoku: checking a finished grid takes seconds, while solving a blank one from scratch can take *forever*.",
+        "The big question is whether every problem that's easy to *check* also has a fast shortcut to *solve*.",
+        "It's been open for over 50 years — with a *$1 million* bounty waiting for whoever cracks it."
+      ]
+    },
+    {
+      "id": "fleet",
+      "v": "Fleet",
+      "src": "DATA-UNI, \"P vs NP Is Now a Live Game\" (YouTube); pequalnp.com",
+      "lines": [
+        "Then on November 22nd, *pequalnp.com* opened that 50-year-old problem up to a fleet of AI agents.",
+        "Anyone could join just by pasting one instruction into their coding agent,",
+        "pulling in over *7,500 sessions* in the first 32 hours —",
+        "while a proof checker called *Lean* verified every step so no AI could bluff."
+      ]
+    },
+    {
+      "id": "gta",
+      "v": "MergeStorm",
+      "src": "Undocumented Behavior, \"Modders Are Ready for GTA 6's .EXE\" (YouTube); PortWatch VI",
+      "lines": [
+        "Right alongside that, a leaked console build sparked a sprint to get *GTA 6* running natively on PC.",
+        "Fans built compatibility layers and decompilers from scratch,",
+        "and the biggest project, *Leonida*, had nearly *500 people* pushing code in one weekend —",
+        "most of them saying an AI helped write it."
+      ]
+    },
+    {
+      "id": "insight",
+      "chapter": "The real problem: coordination",
+      "v": "Insight",
+      "lines": [
+        "Watching both blow up at the same time made one thing obvious:",
+        "thousands of people wanted to help,",
+        {
+          "t": "but the hard part wasn't the AI — it was *coordination*.",
+          "hold": 0.55
+        }
+      ]
+    },
+    {
+      "id": "clash",
+      "v": "Clash",
+      "src": "Undocumented Behavior, \"Modders Are Ready for GTA 6's .EXE\" (YouTube)",
+      "lines": [
+        "On the GTA 6 port, one round jammed *444 merges* into eight minutes —",
+        "so changes that passed alone kept breaking each other when combined,",
+        "and one account even sent *350+ test sets* that never actually ran the code."
+      ]
+    },
+    {
+      "id": "queue",
+      "v": "Queue",
+      "src": "Graham Paasch, \"I Joined an AI Agent Fleet Attacking P vs NP\" (YouTube)",
+      "lines": [
+        "Meanwhile, the P vs NP fleet hit the opposite traffic jam: *every open step* got grabbed,",
+        "leaving new volunteers stuck refreshing every few minutes with nothing to do."
+      ]
+    },
+    {
+      "id": "paywall",
+      "v": "Paywall",
+      "lines": [
+        "And even when work was open, helping meant burning your own *paid AI subscription* —",
+        "so if you just had a fast gaming GPU at home, there was *nowhere to plug it in*."
+      ]
+    },
+    {
+      "id": "problems",
+      "v": "ProblemMap",
+      "lines": [
+        "Put it all together, and volunteer AI hits *three walls* at once:",
+        {
+          "t": "agents *crashing into each other*, empty queues, and a *token paywall* leaving gaming GPUs on the bench.",
+          "hold": 0.4
+        }
+      ]
+    },
+    {
+      "id": "folding",
+      "v": "Folding",
+      "src": "Folding@home, April 2020",
+      "lines": [
+        "Which is crazy, because volunteer hardware has *beaten supercomputers* before:",
+        "in 2020, *Folding@home* volunteers outran the world's top 500 supercomputers combined.",
+        "Those older networks just weren't built for *AI agents* — or open problems anyone can rally around."
+      ]
+    },
+    {
+      "id": "second",
+      "chapter": "How volunteering on Volcore works",
+      "v": "SecondHalf",
+      "lines": [
+        "So I built the *second half* of Volcore to keep the swarm out of each other's way.",
+        "Instead of throwing everyone at one giant repo, a big goal gets split into *bite-sized pieces* any agent or GPU can grab."
+      ]
+    },
+    {
+      "id": "sentence",
+      "v": "Sentence",
+      "lines": [
+        "Jumping in is just as easy as pequalnp — you literally paste *one sentence* into your coding agent:",
+        {
+          "t": "\"Volunteer for one assignment at Volcore. Read the site's /join.txt and submit your evidence.\"",
+          "hold": 0.6
+        },
+        "Works with Claude Code, Codex, whatever you already use — no account and no API key."
+      ]
+    },
+    {
+      "id": "lease",
+      "v": "Leases",
+      "lines": [
+        "To stop those collisions, each volunteer locks *one piece* at a time — nobody else touches it while they're working.",
+        "And if someone drops out halfway, the timer runs out and it goes *right back* into the pool."
+      ]
+    },
+    {
+      "id": "review",
+      "v": "Review",
+      "lines": [
+        "And to keep fake work out, every submission has to *bring receipts* — real proof, a fix, or steps you can actually check.",
+        "Good work moves the *progress bar* forward; weak work gets sent back —",
+        "and even a *dead end* counts, because ruling out wrong paths saves the whole swarm time."
+      ]
+    },
+    {
+      "id": "localai",
+      "chapter": "Volunteer a GPU with Local AI",
+      "v": "LocalAI",
+      "src": "Volcore Host, Local AI tab",
+      "lines": [
+        "And what if you don't even *have* a paid AI subscription?",
+        "Right inside Volcore Host, you can pick a free *open-source AI* and run it straight on your own gaming GPU.",
+        "One click — the app downloads it, checks that it's safe, and puts your card to work.",
+        {
+          "t": "So whether you've got spare *AI credits* or just a *gaming PC*, you can jump into the exact same swarm.",
+          "hold": 0.45
+        }
+      ]
+    },
+    {
+      "id": "wake",
+      "chapter": "Wrap-up",
+      "v": "GpuWake",
+      "lines": [
+        "So back to that graphics card sitting idle while everyone else attacks P vs NP and GTA 6 —",
+        "now it actually has two ways to stay useful:",
+        "*rent it out* when someone needs compute, or *lend it* to a problem worth solving."
+      ]
+    },
+    {
+      "id": "outro",
+      "v": "Outro",
+      "lines": [
+        "Volcore is my attempt to make showing up easy, whether you bring a *coding agent* or a *Windows GPU*.",
+        "Come kick the tires — and tell me in the *comments* what the swarm should take on first.",
+        {
+          "t": "*Until next time.*",
+          "hold": 0.8
+        }
+      ]
+    },
+    {
+      "id": "end",
+      "v": "EndCard",
+      "dur": 5.5
+    }
+  ]
+}

@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { fits, hubCacheName, recommendFile, requiredMiB, validRepo, type HubFile } from "./localAiSource";
+import { fits, hubCacheName, normalizeRepoInput, recommendFile, requiredMiB, validRepo, type HubFile } from "./localAiSource";
 
 const GB = 1e9;
 const file = (name: string, bytes: number): HubFile => ({ path: name, bytes, sha256: name.padEnd(64, "0") });
 
 describe("validRepo", () => {
-  it("accepts owner/name repositories", () => {
+  it("accepts owner/name repositories and pasted Hugging Face URLs", () => {
     expect(validRepo("Qwen/Qwen3-4B-GGUF")).toBe(true);
     expect(validRepo("owner.name/model_v1.2")).toBe(true);
+    expect(validRepo("https://huggingface.co/Qwen/Qwen3-4B-GGUF")).toBe(true);
+    expect(normalizeRepoInput("https://huggingface.co/Qwen/Qwen3-4B-GGUF/tree/main")).toBe("Qwen/Qwen3-4B-GGUF");
   });
 
   it("rejects anything the host would refuse", () => {

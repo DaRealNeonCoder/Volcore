@@ -134,18 +134,25 @@
 .jj .chip[aria-pressed="true"] { background: var(--jj-fg); color: var(--jj-bg); border-color: var(--jj-fg); }
 .jj .chip .k { font-family: var(--jj-mono); font-weight: 500; color: var(--jj-accent); margin-right: .4em; }
 
-.jj .track { position: relative; display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: clamp(8px, 1.4vmin, 20px); padding-top: clamp(26px, 3.2vmin, 44px); }
-.jj .rail { position: absolute; height: 3px; background: var(--jj-line-strong); border-radius: 3px; }
+.jj .track { position: relative; display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: clamp(8px, 1.4vmin, 20px); padding-top: clamp(54px, 6.8vmin, 88px); }
+.jj .rail { position: absolute; height: 3px; background: var(--jj-line-strong); border-radius: 3px; z-index: 1; }
 .jj .rail-fill { position: absolute; inset: 0; background: var(--jj-accent); border-radius: 3px; transform-origin: left center; transform: scaleX(0); transition: transform .45s cubic-bezier(.4,.1,.2,1); }
 .jj .rail.vertical .rail-fill { transform-origin: center top; transform: scaleY(0); }
 .jj .gate {
   position: relative; border: 1px solid var(--jj-line); background: var(--jj-surface); border-radius: 16px;
-  padding: clamp(28px, 3.6vmin, 46px) clamp(10px, 1.4vmin, 18px) clamp(12px, 1.6vmin, 20px);
-  transition: border-color .3s, background .3s, transform .3s;
-  min-height: clamp(150px, 22vmin, 290px);
+  padding: clamp(16px, 2.2vmin, 28px) clamp(10px, 1.4vmin, 18px) clamp(12px, 1.6vmin, 20px);
+  transition: border-color .3s, background .3s, box-shadow .3s;
+  min-height: clamp(140px, 20vmin, 260px);
+}
+.jj .gate::before {
+  content: ""; position: absolute; left: 50%;
+  top: calc(-1 * clamp(28px, 3.6vmin, 46px) + clamp(13px, 1.7vmin, 22px));
+  width: 2px; height: calc(clamp(28px, 3.6vmin, 46px) - clamp(13px, 1.7vmin, 22px));
+  transform: translateX(-50%); background: var(--jj-line-strong); transition: background .3s;
 }
 .jj .gate .dot {
-  position: absolute; top: 0; left: 50%; width: clamp(26px, 3.4vmin, 44px); height: clamp(26px, 3.4vmin, 44px);
+  position: absolute; top: calc(-1 * clamp(28px, 3.6vmin, 46px)); left: 50%; z-index: 2;
+  width: clamp(26px, 3.4vmin, 44px); height: clamp(26px, 3.4vmin, 44px);
   transform: translate(-50%, -50%); border-radius: 50%; background: var(--jj-bg); border: 2px solid var(--jj-line-strong);
   display: grid; place-items: center; font-family: var(--jj-mono); font-weight: 600; font-size: clamp(11px, 1.4vmin, 18px); color: var(--jj-muted);
   transition: background .3s, border-color .3s, color .3s;
@@ -153,9 +160,12 @@
 .jj .gate h3 { font-family: var(--jj-display); font-weight: 700; letter-spacing: -.03em; margin: 0 0 .35em; font-size: clamp(16px, 2.3vmin, 34px); line-height: 1.05; }
 .jj .gate p { margin: 0; color: var(--jj-muted); font-size: clamp(12px, 1.45vmin, 18px); line-height: 1.38; }
 .jj .gate.pass { border-color: color-mix(in srgb, var(--jj-accent) 55%, transparent); }
+.jj .gate.pass::before, .jj .gate.vm.live::before { background: var(--jj-accent); }
 .jj .gate.pass .dot { background: var(--jj-accent); border-color: var(--jj-accent); color: var(--jj-on-accent); }
-.jj .gate.check { transform: translateY(-4px); border-color: var(--jj-fg); }
+.jj .gate.check { border-color: var(--jj-fg); box-shadow: 0 0 0 1px var(--jj-fg), 0 10px 26px rgba(0, 0, 0, 0.35); }
+.jj .gate.check::before { background: var(--jj-fg); }
 .jj .gate.fail { border-color: var(--jj-fail); background: var(--jj-fail-soft); }
+.jj .gate.fail::before { background: var(--jj-fail); }
 .jj .gate.fail .dot { background: var(--jj-fail); border-color: var(--jj-fail); color: #fff; }
 .jj .gate.vm { background: transparent; border-style: dashed; }
 .jj .gate.vm.live { background: var(--jj-accent); border-color: var(--jj-accent); border-style: solid; color: var(--jj-on-accent); }
@@ -163,7 +173,7 @@
 .jj .gate.vm.live .dot { background: var(--jj-on-accent); border-color: var(--jj-on-accent); color: var(--jj-accent); }
 .jj .packet {
   position: absolute; left: 0; top: 0; width: clamp(16px, 2vmin, 26px); height: clamp(16px, 2vmin, 26px);
-  border-radius: 6px; background: var(--jj-fg); box-shadow: 0 0 0 5px var(--jj-glow), 0 0 28px var(--jj-glow); z-index: 3;
+  border-radius: 6px; background: var(--jj-fg); box-shadow: 0 0 0 5px var(--jj-glow), 0 0 28px var(--jj-glow); z-index: 4;
   transition: transform .45s cubic-bezier(.4,.1,.2,1), background .3s, opacity .4s; opacity: 0;
 }
 .jj .packet.dead { background: var(--jj-fail); box-shadow: 0 0 0 5px var(--jj-fail-soft), 0 0 28px var(--jj-fail-soft); animation: jj-shake .4s; }
@@ -173,7 +183,8 @@
   border-radius: 14px; padding: clamp(12px, 1.8vmin, 22px) clamp(14px, 2vmin, 24px); min-height: calc(6 * 1.6em + 2 * clamp(12px, 1.8vmin, 22px));
   display: grid; align-content: start; gap: .25em; line-height: 1.35;
 }
-.jj .console div { display: flex; gap: 1em; animation: jj-slidein .3s ease-out both; }
+.jj .console div { display: flex; gap: .4em 1em; flex-wrap: wrap; animation: jj-slidein .3s ease-out both; }
+.jj .console div span { min-width: 0; overflow-wrap: anywhere; }
 .jj .console .t { color: var(--jj-muted); flex: none; }
 .jj .console .ok { color: var(--jj-fg); }
 .jj .console .ok::before { content: "✓ "; color: var(--jj-accent); }
@@ -184,10 +195,14 @@
 @keyframes jj-slidein { from { opacity: 0; transform: translateX(-8px); } }
 
 @media (max-width: 720px), (max-aspect-ratio: 3/4) {
-  .jj .track { grid-template-columns: 1fr; padding-top: 0; padding-left: clamp(40px, 6vw, 80px); }
+  .jj .track { grid-template-columns: 1fr; padding-top: 0; padding-left: clamp(44px, 7vw, 80px); }
   .jj .gate { min-height: 0; padding: clamp(14px, 2vw, 26px) clamp(16px, 2.4vw, 30px); display: grid; grid-template-columns: minmax(0, 13ch) 1fr; gap: 0 1.2em; align-items: baseline; }
+  .jj .gate::before {
+    top: 50%; left: calc(-1 * clamp(44px, 7vw, 80px) / 2 - 2px);
+    width: calc(clamp(44px, 7vw, 80px) / 2 + 2px); height: 2px; transform: translateY(-50%);
+  }
   .jj .gate h3 { margin: 0; }
-  .jj .gate .dot { top: 50%; left: calc(-1 * clamp(40px, 6vw, 80px) / 2 - 2px); transform: translate(-50%, -50%); }
+  .jj .gate .dot { top: 50%; left: calc(-1 * clamp(44px, 7vw, 80px) / 2 - 2px); transform: translate(-50%, -50%); }
   .jj .rail { width: 3px; }
 }
 @media (max-width: 480px) { .jj .gate { grid-template-columns: 1fr; } .jj .gate h3 { margin-bottom: .25em; } }

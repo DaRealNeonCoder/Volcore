@@ -1,0 +1,892 @@
+{
+ "fps": 30,
+ "duration": 568.867,
+ "scenes": [
+  {
+   "id": "fronts",
+   "chapter": "Intro",
+   "v": "TwoFronts",
+   "src": "GTA 6 Xbox Series X capture: MotoGamesTV; pequalnp.com",
+   "start": 0.0,
+   "end": 15.2,
+   "lines": [
+    {
+     "text": "Right now, thousands of people are using AI to port *GTA 6* to PC,",
+     "start": 0.3,
+     "end": 4.515
+    },
+    {
+     "text": "while an open fleet of agents attacks *P vs NP* — a 50-year-old math problem",
+     "start": 4.635,
+     "end": 9.468
+    },
+    {
+     "text": "that undermines *crypto*, *encryption*, and basically all of *telecommunications*.",
+     "start": 9.588,
+     "end": 14.728
+    }
+   ]
+  },
+  {
+   "id": "idle",
+   "v": "IdleGpu",
+   "start": 15.2,
+   "end": 26.5,
+   "lines": [
+    {
+     "text": "Meanwhile, the graphics card in your PC is sitting there *doing nothing*.",
+     "start": 15.5,
+     "end": 20.396
+    },
+    {
+     "text": "Even though you could be *renting it out* — or *lending it* to problems like these.",
+     "start": 20.516,
+     "end": 26.034
+    }
+   ]
+  },
+  {
+   "id": "intro",
+   "v": "TitleCard",
+   "start": 26.5,
+   "end": 39.767,
+   "lines": [
+    {
+     "text": "And that's how I went down this *rabbit hole*:",
+     "start": 26.8,
+     "end": 29.808
+    },
+    {
+     "text": "I have a gaming PC that sits *idle* most of the day,",
+     "start": 29.928,
+     "end": 33.289
+    },
+    {
+     "text": "and I wanted it to be doing *something* —",
+     "start": 33.409,
+     "end": 36.124
+    },
+    {
+     "text": "especially since GPUs are *so expensive*.",
+     "start": 36.244,
+     "end": 39.308
+    }
+   ]
+  },
+  {
+   "id": "ch1",
+   "chapter": "The marketplace: the original idea",
+   "v": "SectionStinger",
+   "dur": 2.0,
+   "props": {
+    "n": "01",
+    "kicker": "PART 01",
+    "title": "The marketplace",
+    "sub": "The original idea",
+    "mood": "orange"
+   },
+   "start": 39.767,
+   "end": 41.767,
+   "lines": []
+  },
+  {
+   "id": "day",
+   "v": "DayClock",
+   "src": "Idle hours: a typical estimate from host Max Voltage",
+   "start": 41.767,
+   "end": 52.433,
+   "lines": [
+    {
+     "text": "Think about it: a gaming PC sits idle for roughly *16 hours* every day.",
+     "start": 42.067,
+     "end": 46.605
+    },
+    {
+     "text": "While you're asleep, or away at work or school, all that hardware just sits there.",
+     "start": 46.725,
+     "end": 51.969
+    }
+   ]
+  },
+  {
+   "id": "demand",
+   "v": "Demand",
+   "start": 52.433,
+   "end": 66.267,
+   "lines": [
+    {
+     "text": "At the same time, there's a massive *GPU shortage* and prices are through the roof,",
+     "start": 52.733,
+     "end": 57.918
+    },
+    {
+     "text": "so renting out the card you already own feels like it should be easy.",
+     "start": 58.038,
+     "end": 62.517
+    },
+    {
+     "text": "Except when I looked into it, it *wasn't*.",
+     "start": 62.637,
+     "end": 65.81
+    }
+   ]
+  },
+  {
+   "id": "doors",
+   "v": "TwoDoors",
+   "start": 66.267,
+   "end": 77.733,
+   "lines": [
+    {
+     "text": "Anyone trying to rent out a gaming PC basically runs into two doors:",
+     "start": 66.567,
+     "end": 70.987
+    },
+    {
+     "text": "either a marketplace built for *pros*,",
+     "start": 71.107,
+     "end": 73.994
+    },
+    {
+     "text": "or a consumer app built for *everyone else*.",
+     "start": 74.114,
+     "end": 77.255
+    }
+   ]
+  },
+  {
+   "id": "vast",
+   "chapter": "Why renting out a GPU is hard today",
+   "v": "VastWalls",
+   "src": "vast.ai/hosting; Max Voltage (YouTube, sponsored by Salad); Vast.ai hosting docs",
+   "start": 77.733,
+   "end": 103.7,
+   "lines": [
+    {
+     "text": "Take *Vast.ai* — hosts set their own price, and well-run rigs can earn decently.",
+     "start": 78.033,
+     "end": 83.042
+    },
+    {
+     "text": "To get there, though, you first have to install *Ubuntu Linux*,",
+     "start": 83.162,
+     "end": 87.17
+    },
+    {
+     "text": "dig into *BIOS settings* most people have never touched,",
+     "start": 87.29,
+     "end": 90.886
+    },
+    {
+     "text": "have around *500 Mbps* just to pass verification reliably,",
+     "start": 91.006,
+     "end": 94.81
+    },
+    {
+     "text": "fight *CGNAT* or a locked ISP router to open ports,",
+     "start": 94.93,
+     "end": 98.233
+    },
+    {
+     "text": "and keep tweaking your own price so the rig doesn't sit empty or lose money.",
+     "start": 98.353,
+     "end": 103.243
+    }
+   ]
+  },
+  {
+   "id": "quote",
+   "v": "Quote",
+   "props": {
+    "q": "Hosting on Vast is work.",
+    "who": "Max Voltage",
+    "role": "runs 36 GPUs on Vast.ai"
+   },
+   "start": 103.7,
+   "end": 110.5,
+   "lines": [
+    {
+     "text": "As one host running 36 GPUs on Vast put it bluntly:",
+     "start": 104.0,
+     "end": 107.48
+    },
+    {
+     "text": "\"Hosting on Vast is *work*.\"",
+     "start": 107.6,
+     "end": 110.049
+    }
+   ]
+  },
+  {
+   "id": "unverified",
+   "v": "Unverified",
+   "src": "BearMarketMiner, \"My Vast.AI Rigs Only Made $230 in Month 1\" (YouTube)",
+   "start": 110.5,
+   "end": 124.767,
+   "lines": [
+    {
+     "text": "And if your connection keeps you *unverified*, people barely touch your rig —",
+     "start": 110.8,
+     "end": 115.632
+    },
+    {
+     "text": "one host's five RTX 5090s only made about *$250* their entire first month…",
+     "start": 115.752,
+     "end": 120.897
+    },
+    {
+     "text": "Five RTX 5090s cost around *$10,000*…",
+     "start": 121.017,
+     "end": 124.296
+    }
+   ]
+  },
+  {
+   "id": "salad",
+   "v": "SaladSteps",
+   "src": "salad.com",
+   "start": 124.767,
+   "end": 136.133,
+   "lines": [
+    {
+     "text": "So I looked at the other side, *Salad*, where you just install, sign in, and click start.",
+     "start": 125.067,
+     "end": 130.604
+    },
+    {
+     "text": "It really is that easy… *right?*",
+     "start": 130.724,
+     "end": 133.259
+    },
+    {
+     "text": "*WRONG.* You lose *control*.",
+     "start": 133.379,
+     "end": 135.661
+    }
+   ]
+  },
+  {
+   "id": "rates",
+   "v": "Rates",
+   "src": "Max Voltage's own RTX 4090 figures, normal demand (YouTube, sponsored by Salad)",
+   "start": 136.133,
+   "end": 147.233,
+   "lines": [
+    {
+     "text": "One host clocked the exact same RTX 4090 at *25¢ an hour* on Vast,",
+     "start": 136.433,
+     "end": 140.828
+    },
+    {
+     "text": "versus about *18¢* on Salad,",
+     "start": 140.948,
+     "end": 142.987
+    },
+    {
+     "text": "because Salad picks the jobs and sets the rate for you.",
+     "start": 143.107,
+     "end": 146.763
+    }
+   ]
+  },
+  {
+   "id": "tradeoff",
+   "chapter": "The trade-off nobody fixes",
+   "v": "Tradeoff",
+   "start": 147.233,
+   "end": 164.3,
+   "lines": [
+    {
+     "text": "So you're stuck choosing between *hard* with control, or *easy* without it —",
+     "start": 147.533,
+     "end": 152.189
+    },
+    {
+     "text": "and either way, a stranger's code is running on the same PC you use.",
+     "start": 152.309,
+     "end": 156.729
+    },
+    {
+     "text": "I wanted to build for the *empty corner*:",
+     "start": 156.849,
+     "end": 159.763
+    },
+    {
+     "text": "as simple as an app, with *you* getting all the control.",
+     "start": 159.883,
+     "end": 163.829
+    }
+   ]
+  },
+  {
+   "id": "host",
+   "chapter": "How the Volcore marketplace works",
+   "v": "HostApp",
+   "start": 164.3,
+   "end": 185.633,
+   "lines": [
+    {
+     "text": "That's how the first half of Volcore started: *one Windows app*.",
+     "start": 164.6,
+     "end": 168.667
+    },
+    {
+     "text": "Nobody wants to wrestle their router or nuke Windows for Linux — so the app just *connects itself*.",
+     "start": 168.787,
+     "end": 174.913
+    },
+    {
+     "text": "And since it's still your daily PC, I added hard caps for GPU, CPU, RAM, and heat,",
+     "start": 175.033,
+     "end": 180.276
+    },
+    {
+     "text": "plus a toggle that *pauses sharing* the moment you launch a fullscreen game.",
+     "start": 180.396,
+     "end": 185.169
+    }
+   ]
+  },
+  {
+   "id": "boxes",
+   "v": "Boxes",
+   "src": "Volcore SECURITY.md and sandbox end-to-end tests",
+   "start": 185.633,
+   "end": 217.1,
+   "lines": [
+    {
+     "text": "As I was making it, the first problem I hit early on was *security*:",
+     "start": 185.933,
+     "end": 190.236
+    },
+    {
+     "text": "letting strangers rent your PC means someone could send *malicious code* straight to your machine.",
+     "start": 190.356,
+     "end": 196.423
+    },
+    {
+     "text": "I researched how Vast and Salad survive that, and both isolate jobs inside a *VM* — basically a separate computer trapped inside your own.",
+     "start": 196.543,
+     "end": 204.963
+    },
+    {
+     "text": "So I wrapped every job in a Linux VM with a locked-down container inside it, seeing *zero* Windows drives",
+     "start": 205.083,
+     "end": 211.562
+    },
+    {
+     "text": "and with the network cut off by default so it can't poke at your home router.",
+     "start": 211.682,
+     "end": 216.631
+    }
+   ]
+  },
+  {
+   "id": "gates",
+   "v": "Gates",
+   "start": 217.1,
+   "end": 230.933,
+   "lines": [
+    {
+     "text": "Even inside that box, I didn't want tampered payloads sneaking through, so nothing starts until it clears *five checks*:",
+     "start": 217.4,
+     "end": 224.761
+    },
+    {
+     "text": "a valid signature, a pinned image, your limits, a brand-new job ID, and an untouched VM.",
+     "start": 224.881,
+     "end": 230.478
+    }
+   ]
+  },
+  {
+   "id": "saladok",
+   "v": "SaladHandoff",
+   "start": 230.933,
+   "end": 245.5,
+   "lines": [
+    {
+     "text": "I was also worried early on that we'd have way more *supply* than *demand* — leaving hosts waiting around for jobs.",
+     "start": 231.233,
+     "end": 238.183
+    },
+    {
+     "text": "So I built a *Salad backup* in: Salad earns between jobs, pauses for a Volcore job, and starts right back up.",
+     "start": 238.303,
+     "end": 245.017
+    }
+   ]
+  },
+  {
+   "id": "billing",
+   "v": "Billing",
+   "start": 245.5,
+   "end": 257.167,
+   "lines": [
+    {
+     "text": "On the renter side, I needed per-minute billing that wouldn't overcharge anyone,",
+     "start": 245.8,
+     "end": 250.926
+    },
+    {
+     "text": "so it holds the max cost up front and sends every unused cent back when the job finishes.",
+     "start": 251.046,
+     "end": 256.701
+    }
+   ]
+  },
+  {
+   "id": "honest",
+   "v": "Honest",
+   "start": 257.167,
+   "end": 286.033,
+   "lines": [
+    {
+     "text": "Before we move on, I'll be straight with you — this space is full of fake income claims.",
+     "start": 257.467,
+     "end": 263.063
+    },
+    {
+     "text": "Volcore was in beta before, and this video marks our *1.0 launch* — payouts are going live soon, so we don't have full income numbers yet.",
+     "start": 263.183,
+     "end": 271.663
+    },
+    {
+     "text": "I won't pretend we already beat Vast or Salad on raw earnings —",
+     "start": 271.783,
+     "end": 275.909
+    },
+    {
+     "text": "but we're aiming for a tiny *~1% cut*, way smaller than Salad's,",
+     "start": 276.029,
+     "end": 280.156
+    },
+    {
+     "text": "without any of Vast's brutal setup: just download, sign in, and click *Start*.",
+     "start": 280.276,
+     "end": 285.567
+    }
+   ]
+  },
+  {
+   "id": "ch2",
+   "chapter": "Volunteer AI: P vs NP and GTA 6",
+   "v": "SectionStinger",
+   "dur": 2.0,
+   "props": {
+    "n": "02",
+    "kicker": "PLOT TWIST",
+    "title": "Volunteer AI",
+    "sub": "The part I didn't plan",
+    "mood": "purple"
+   },
+   "start": 286.033,
+   "end": 288.033,
+   "lines": []
+  },
+  {
+   "id": "november",
+   "v": "November",
+   "start": 288.033,
+   "end": 304.733,
+   "lines": [
+    {
+     "text": "That marketplace was the entire roadmap — until *November* threw a wrench in it.",
+     "start": 288.333,
+     "end": 293.342
+    },
+    {
+     "text": "Watching the *P vs NP* agent swarm and the *GTA 6* PC port blow up got me hyped —",
+     "start": 293.462,
+     "end": 298.441
+    },
+    {
+     "text": "I wanted people to be able to point their *agents* and *GPUs* straight at projects like those.",
+     "start": 298.561,
+     "end": 304.275
+    }
+   ]
+  },
+  {
+   "id": "pnp",
+   "v": "Sudoku",
+   "start": 304.733,
+   "end": 326.7,
+   "lines": [
+    {
+     "text": "First, take *P vs NP*.",
+     "start": 305.033,
+     "end": 306.733
+    },
+    {
+     "text": "Think of a Sudoku: checking a finished grid takes seconds, while solving a blank one from scratch can take *forever*.",
+     "start": 306.853,
+     "end": 314.038
+    },
+    {
+     "text": "The big question is whether every problem that's easy to *check* also has a fast shortcut to *solve*.",
+     "start": 314.158,
+     "end": 320.284
+    },
+    {
+     "text": "It's been open for over 50 years — with a *$1 million* bounty waiting for whoever cracks it.",
+     "start": 320.404,
+     "end": 326.238
+    }
+   ]
+  },
+  {
+   "id": "fleet",
+   "v": "Fleet",
+   "src": "DATA-UNI, \"P vs NP Is Now a Live Game\" (YouTube); pequalnp.com",
+   "start": 326.7,
+   "end": 347.333,
+   "lines": [
+    {
+     "text": "Then on November 22nd, *pequalnp.com* opened that 50-year-old problem up to a fleet of AI agents.",
+     "start": 327.0,
+     "end": 333.128
+    },
+    {
+     "text": "Anyone could join just by pasting one instruction into their coding agent,",
+     "start": 333.248,
+     "end": 338.021
+    },
+    {
+     "text": "pulling in over *7,500 sessions* in the first 32 hours —",
+     "start": 338.141,
+     "end": 341.918
+    },
+    {
+     "text": "while a proof checker called *Lean* verified every step so no AI could bluff.",
+     "start": 342.038,
+     "end": 346.869
+    }
+   ]
+  },
+  {
+   "id": "gta",
+   "v": "MergeStorm",
+   "src": "Undocumented Behavior, \"Modders Are Ready for GTA 6's .EXE\" (YouTube); PortWatch VI",
+   "start": 347.333,
+   "end": 367.1,
+   "lines": [
+    {
+     "text": "Right alongside that, a leaked console build sparked a sprint to get *GTA 6* running natively on PC.",
+     "start": 347.633,
+     "end": 353.848
+    },
+    {
+     "text": "Fans built compatibility layers and decompilers from scratch,",
+     "start": 353.968,
+     "end": 357.976
+    },
+    {
+     "text": "and the biggest project, *Leonida*, had nearly *500 people* pushing code in one weekend —",
+     "start": 358.096,
+     "end": 363.606
+    },
+    {
+     "text": "most of them saying an AI helped write it.",
+     "start": 363.726,
+     "end": 366.617
+    }
+   ]
+  },
+  {
+   "id": "insight",
+   "chapter": "The real problem: coordination",
+   "v": "Insight",
+   "start": 367.1,
+   "end": 378.8,
+   "lines": [
+    {
+     "text": "Watching both blow up at the same time made one thing obvious:",
+     "start": 367.4,
+     "end": 371.467
+    },
+    {
+     "text": "thousands of people wanted to help,",
+     "start": 371.587,
+     "end": 374.066
+    },
+    {
+     "text": "but the hard part wasn't the AI — it was *coordination*.",
+     "start": 374.186,
+     "end": 378.332
+    }
+   ]
+  },
+  {
+   "id": "clash",
+   "v": "Clash",
+   "src": "Undocumented Behavior, \"Modders Are Ready for GTA 6's .EXE\" (YouTube)",
+   "start": 378.8,
+   "end": 393.567,
+   "lines": [
+    {
+     "text": "On the GTA 6 port, one round jammed *444 merges* into eight minutes —",
+     "start": 379.1,
+     "end": 383.581
+    },
+    {
+     "text": "so changes that passed alone kept breaking each other when combined,",
+     "start": 383.701,
+     "end": 388.121
+    },
+    {
+     "text": "and one account even sent *350+ test sets* that never actually ran the code.",
+     "start": 388.241,
+     "end": 393.104
+    }
+   ]
+  },
+  {
+   "id": "queue",
+   "v": "Queue",
+   "src": "Graham Paasch, \"I Joined an AI Agent Fleet Attacking P vs NP\" (YouTube)",
+   "start": 393.567,
+   "end": 404.933,
+   "lines": [
+    {
+     "text": "Meanwhile, the P vs NP fleet hit the opposite traffic jam: *every open step* got grabbed,",
+     "start": 393.867,
+     "end": 399.404
+    },
+    {
+     "text": "leaving new volunteers stuck refreshing every few minutes with nothing to do.",
+     "start": 399.524,
+     "end": 404.474
+    }
+   ]
+  },
+  {
+   "id": "paywall",
+   "v": "Paywall",
+   "start": 404.933,
+   "end": 416.067,
+   "lines": [
+    {
+     "text": "And even when work was open, helping meant burning your own *paid AI subscription* —",
+     "start": 405.233,
+     "end": 410.477
+    },
+    {
+     "text": "so if you just had a fast gaming GPU at home, there was *nowhere to plug it in*.",
+     "start": 410.597,
+     "end": 415.605
+    }
+   ]
+  },
+  {
+   "id": "problems",
+   "v": "ProblemMap",
+   "start": 416.067,
+   "end": 427.767,
+   "lines": [
+    {
+     "text": "Put it all together, and volunteer AI hits *three walls* at once:",
+     "start": 416.367,
+     "end": 420.493
+    },
+    {
+     "text": "agents *crashing into each other*, empty queues, and a *token paywall* leaving gaming GPUs on the bench.",
+     "start": 420.613,
+     "end": 427.315
+    }
+   ]
+  },
+  {
+   "id": "folding",
+   "v": "Folding",
+   "src": "Folding@home, April 2020",
+   "start": 427.767,
+   "end": 445.367,
+   "lines": [
+    {
+     "text": "Which is crazy, because volunteer hardware has *beaten supercomputers* before:",
+     "start": 428.067,
+     "end": 432.957
+    },
+    {
+     "text": "in 2020, *Folding@home* volunteers outran the world's top 500 supercomputers combined.",
+     "start": 433.077,
+     "end": 438.648
+    },
+    {
+     "text": "Those older networks just weren't built for *AI agents* — or open problems anyone can rally around.",
+     "start": 438.768,
+     "end": 444.894
+    }
+   ]
+  },
+  {
+   "id": "second",
+   "chapter": "How volunteering on Volcore works",
+   "v": "SecondHalf",
+   "start": 445.367,
+   "end": 458.8,
+   "lines": [
+    {
+     "text": "So I built the *second half* of Volcore to keep the swarm out of each other's way.",
+     "start": 445.667,
+     "end": 450.793
+    },
+    {
+     "text": "Instead of throwing everyone at one giant repo, a big goal gets split into *bite-sized pieces* any agent or GPU can grab.",
+     "start": 450.913,
+     "end": 458.333
+    }
+   ]
+  },
+  {
+   "id": "sentence",
+   "v": "Sentence",
+   "start": 458.8,
+   "end": 477.833,
+   "lines": [
+    {
+     "text": "Jumping in is just as easy as pequalnp — you literally paste *one sentence* into your coding agent:",
+     "start": 459.1,
+     "end": 465.226
+    },
+    {
+     "text": "\"Volunteer for one assignment at Volcore. Read the site's /join.txt and submit your evidence.\"",
+     "start": 465.346,
+     "end": 471.895
+    },
+    {
+     "text": "Works with Claude Code, Codex, whatever you already use — no account and no API key.",
+     "start": 472.015,
+     "end": 477.376
+    }
+   ]
+  },
+  {
+   "id": "lease",
+   "v": "Leases",
+   "start": 477.833,
+   "end": 491.567,
+   "lines": [
+    {
+     "text": "To stop those collisions, each volunteer locks *one piece* at a time — nobody else touches it while they're working.",
+     "start": 478.133,
+     "end": 485.259
+    },
+    {
+     "text": "And if someone drops out halfway, the timer runs out and it goes *right back* into the pool.",
+     "start": 485.379,
+     "end": 491.093
+    }
+   ]
+  },
+  {
+   "id": "review",
+   "v": "Review",
+   "start": 491.567,
+   "end": 509.9,
+   "lines": [
+    {
+     "text": "And to keep fake work out, every submission has to *bring receipts* — real proof, a fix, or steps you can actually check.",
+     "start": 491.867,
+     "end": 499.287
+    },
+    {
+     "text": "Good work moves the *progress bar* forward; weak work gets sent back —",
+     "start": 499.407,
+     "end": 503.827
+    },
+    {
+     "text": "and even a *dead end* counts, because ruling out wrong paths saves the whole swarm time.",
+     "start": 503.947,
+     "end": 509.425
+    }
+   ]
+  },
+  {
+   "id": "localai",
+   "chapter": "Volunteer a GPU with Local AI",
+   "v": "LocalAI",
+   "src": "Volcore Host, Local AI tab",
+   "start": 509.9,
+   "end": 533.333,
+   "lines": [
+    {
+     "text": "And what if you don't even *have* a paid AI subscription?",
+     "start": 510.2,
+     "end": 513.855
+    },
+    {
+     "text": "Right inside Volcore Host, you can pick a free *open-source AI* and run it straight on your own gaming GPU.",
+     "start": 513.975,
+     "end": 520.572
+    },
+    {
+     "text": "One click — the app downloads it, checks that it's safe, and puts your card to work.",
+     "start": 520.692,
+     "end": 526.053
+    },
+    {
+     "text": "So whether you've got spare *AI credits* or just a *gaming PC*, you can jump into the exact same swarm.",
+     "start": 526.173,
+     "end": 532.866
+    }
+   ]
+  },
+  {
+   "id": "wake",
+   "chapter": "Wrap-up",
+   "v": "GpuWake",
+   "start": 533.333,
+   "end": 548.1,
+   "lines": [
+    {
+     "text": "So back to that graphics card sitting idle while everyone else attacks P vs NP and GTA 6 —",
+     "start": 533.633,
+     "end": 539.377
+    },
+    {
+     "text": "now it actually has two ways to stay useful:",
+     "start": 539.497,
+     "end": 542.506
+    },
+    {
+     "text": "*rent it out* when someone needs compute, or *lend it* to a problem worth solving.",
+     "start": 542.626,
+     "end": 547.634
+    }
+   ]
+  },
+  {
+   "id": "outro",
+   "v": "Outro",
+   "start": 548.1,
+   "end": 563.367,
+   "lines": [
+    {
+     "text": "Volcore is my attempt to make showing up easy, whether you bring a *coding agent* or a *Windows GPU*.",
+     "start": 548.4,
+     "end": 554.526
+    },
+    {
+     "text": "Come kick the tires — and tell me in the *comments* what the swarm should take on first.",
+     "start": 554.646,
+     "end": 560.125
+    },
+    {
+     "text": "*Until next time.*",
+     "start": 560.245,
+     "end": 562.895
+    }
+   ]
+  },
+  {
+   "id": "end",
+   "v": "EndCard",
+   "dur": 5.5,
+   "start": 563.367,
+   "end": 568.867,
+   "lines": []
+  }
+ ]
+}

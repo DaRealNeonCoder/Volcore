@@ -1,0 +1,6 @@
+Your GPU can help decompile GTA 6.
+Volcore runs an AI model on your PC. It joins the GTA 6 swarm.
+Your GPU is sitting idle right now.
+Or rent your GPU to the marketplace.
+Either way, you earn.
+Volcore. Now in alpha. Windows and NVIDIA. Download.

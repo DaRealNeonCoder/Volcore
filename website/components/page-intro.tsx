@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { VolcoreIcon } from "@/components/volcore-icon";
 
 type PageIntroProps = {
   eyebrow: string;
@@ -33,12 +34,12 @@ export function PageFooter() {
     <footer className="border-t border-white/10 bg-[#0c0d12] px-6 py-10 sm:px-10 lg:px-12">
       <div className="mx-auto flex max-w-[1240px] flex-col justify-between gap-6 sm:flex-row sm:items-center">
         <div>
-          <div className="flex items-center gap-2.5"><span className="grid h-7 w-7 place-items-center rounded-lg bg-white text-[11px] font-black tracking-[-0.15em] text-[#161721]">V/</span><span className="text-sm font-semibold text-white">Volcore</span></div>
+          <div className="flex items-center gap-2.5"><VolcoreIcon className="h-7 w-7 shrink-0" /><span className="text-sm font-semibold text-white">Volcore</span></div>
           <p className="mt-3 text-xs text-[#696a75]">Compute, on demand.</p>
         </div>
         <div className="flex flex-wrap gap-x-6 gap-y-3 text-xs text-[#777984]">
           <Link href="/marketplace" className="hover:text-white">Marketplace</Link>
-          <Link href="/developers" className="hover:text-white">Developers</Link>
+          <Link href="/developers" className="hover:text-white">API Reference</Link>
           <Link href="/download" className="hover:text-white">Download</Link>
           <Link href="/pricing" className="hover:text-white">Pricing</Link>
           <Link href="/security" className="hover:text-white">Security</Link>

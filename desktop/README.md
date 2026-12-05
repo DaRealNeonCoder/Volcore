@@ -1,27 +1,29 @@
 # Volcore Host
 
-Volcore Host is the separate desktop application for contributing spare hardware to the Volcore marketplace.
+Volcore Host is the Windows desktop application for contributing spare hardware to the Volcore marketplace and running Local AI (for swarm volunteering and personal inference).
 
-## Phase 1 status
+## Features
 
-- Tauri 2 + React + TypeScript shell is in `desktop/`.
-- The UI is navigable across Overview, Resources, Jobs, Earnings, Activity, and Settings.
-- First-launch onboarding, local preference persistence, demo resource metrics, simulated jobs, demo earnings, and Start/Pause/Resume are implemented.
-- All demo-backed values are labeled. The native Rust command reports the current integration boundary without claiming real hardware metrics.
+- **Overview, Resources, Jobs, Earnings, Activity, Settings, and Local AI.**
+- **Hardware verification & live metrics:** Reads real CPU, RAM, disk, network, and NVIDIA GPU metrics and enforces CPU/GPU temperature limits and fullscreen-app pausing.
+- **Sandboxed marketplace jobs:** Verifies Ed25519-signed job offers, runs workloads inside an isolated WSL2 + Podman sandbox, reports completions, and displays live earnings and Stripe payout onboarding from the coordination server.
+- **Local AI (non-paid):** Installs and verifies `llama.cpp` inside app storage for private personal inference (local chat + OpenAI-compatible API) or volunteering GPU capacity for public swarm tasks.
+- **Schedules & Salad backup:** Time-window + idle automation rules and optional Salad backup management.
 
-## Run the frontend preview
+## Run in development
 
 ```bash
 npm install
-npm run dev
-```
-
-The Vite preview is available at `http://localhost:1420`.
-
-## Run the Tauri desktop shell
-
-```bash
 npm run tauri dev
 ```
 
-Rust and the Windows WebView2/Tauri prerequisites are required for this command. Native hardware detection, tray behavior, and real backend services remain Phase 2/3 work.
+In development, the host connects to `http://localhost:3001` for marketplace coordination (`VITE_VOLCORE_SERVER_URL`) and `http://localhost:3000` for swarm volunteering (`VITE_VOLCORE_SITE_URL`).
+
+## Production build
+
+1. Build the WSL2 sandbox image (`powershell -File sandbox\build.ps1` from repo root).
+2. Set build-time environment variables:
+   - `VOLCORE_JOB_PUBKEY` — Ed25519 public key(s) for verifying signed job offers.
+   - `VITE_VOLCORE_SERVER_URL` — `https://` URL of the Volcore coordination server.
+   - `VITE_VOLCORE_SITE_URL` — `https://` URL of the Volcore swarm website (defaults to `https://volcore.vercel.app`).
+3. Run `npm run tauri build` from `desktop/`.
