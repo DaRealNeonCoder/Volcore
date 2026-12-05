@@ -98,7 +98,6 @@ export default function DevelopersPage() {
         eyebrow="API Reference"
         title="Run jobs from your own scripts."
         description="Call the Volcore HTTP API from Node.js, Python, or curl using a personal Bearer API key—no browser session required."
-        action={{ label: "Open compute dashboard", href: "/dashboard/compute" }}
       />
       <main className="bg-[#0c0d12] px-6 py-14 sm:px-10 lg:px-12 lg:py-20">
         <div className="mx-auto grid max-w-[1240px] gap-6 lg:grid-cols-2 lg:items-start">

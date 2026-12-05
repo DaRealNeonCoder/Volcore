@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Bookmark, ChevronDown, Cpu, Filter, Gauge, Search, SlidersHorizontal, Sparkles, X } from "lucide-react";
+import { Bookmark, ChevronDown, Cpu, Filter, Gauge, Search, SlidersHorizontal, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { authClient } from "@/lib/auth-client";
 type ResourceCategory = "GPU" | "CPU";
@@ -43,7 +43,7 @@ function ListingCard({ listing, saved, onToggleSaved }: { listing: ProviderListi
         <div><span className="block text-[#696a75]">Storage</span><span className="mt-1 block text-[#d7d7dd]">{listing.storage}</span></div>
         <div><span className="block text-[#696a75]">Tier</span><span className="mt-1 block truncate text-[#d7d7dd]">{listing.tier}</span></div>
       </div>
-      <div className="mt-4 flex items-end justify-between gap-4"><div><span className="text-2xl font-medium tracking-tight text-white">{listing.price === null ? "—" : `$${listing.price.toFixed(2)}`}</span><span className="text-xs text-[#777984]"> / hr</span></div><div className="text-right"><span className={`text-[10px] uppercase tracking-[0.14em] ${listing.availability === "Available" ? "text-emerald-400" : "text-amber-300"}`}>{listing.availability}</span><p className="mt-1 text-[11px] text-[#777984]">Live provider</p></div></div>
+      <div className="mt-4 flex items-end justify-between gap-4"><div><span className="text-2xl font-medium tracking-tight text-white">{listing.price === null ? "—" : `$${listing.price.toFixed(2)}`}</span><span className="text-xs text-[#777984]"> / hr</span></div><div className="text-right"><span className={`text-xs uppercase tracking-[0.14em] ${listing.availability === "Available" ? "text-emerald-400" : "text-amber-300"}`}>{listing.availability}</span><p className="mt-1 text-xs text-[#777984]">Live provider</p></div></div>
     </article>
   );
 }
@@ -89,9 +89,8 @@ export function MarketplaceBrowser({ initialCategory }: MarketplaceBrowserProps)
   const pathname = usePathname();
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<"ALL" | ResourceCategory>(initialCategory ?? "ALL");
-  const [workload, setWorkload] = useState("All workloads");
+  const [maxPrice, setMaxPrice] = useState("");
   const [sort, setSort] = useState("Recommended");
-  const [availability, setAvailability] = useState("All availability");
   const [showFilters, setShowFilters] = useState(false);
   const [providers, setProviders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -140,9 +139,8 @@ export function MarketplaceBrowser({ initialCategory }: MarketplaceBrowserProps)
     const params = new URLSearchParams(window.location.search);
     setSearch(params.get("q") ?? "");
     setCategory(initialCategory ?? (params.get("category") as ResourceCategory) ?? "ALL");
-    setWorkload(params.get("workload") ?? "All workloads");
+    setMaxPrice(params.get("maxPrice") ?? "");
     setSort(params.get("sort") ?? "Recommended");
-    setAvailability(params.get("availability") ?? "All availability");
   }, [initialCategory]);
 
   // Fetch real providers from server
@@ -178,28 +176,28 @@ export function MarketplaceBrowser({ initialCategory }: MarketplaceBrowserProps)
       .filter((l): l is ProviderListing => l !== null);
     
     const query = search.trim().toLowerCase();
+    const parsedMaxPrice = maxPrice.trim() === "" ? null : Number(maxPrice);
+    const hasMaxPrice = parsedMaxPrice !== null && Number.isFinite(parsedMaxPrice) && parsedMaxPrice >= 0;
     const filtered = convertedListings.filter((listing) => {
       const matchesQuery = !query || [listing.name, listing.chip, listing.tier, listing.category].join(" ").toLowerCase().includes(query);
       const matchesCategory = category === "ALL" || listing.category === category;
-      const matchesWorkload = workload === "All workloads" || listing.workload.includes(workload);
-      const matchesAvailability = availability === "All availability" || listing.availability === availability;
-      return matchesQuery && matchesCategory && matchesWorkload && matchesAvailability;
+      const matchesPrice = !hasMaxPrice || (listing.price !== null && listing.price <= parsedMaxPrice);
+      return matchesQuery && matchesCategory && matchesPrice;
     });
     return [...filtered].sort((a, b) => sort === "Price: low to high" ? (a.price ?? 0) - (b.price ?? 0) : sort === "Price: high to low" ? (b.price ?? 0) - (a.price ?? 0) : a.name.localeCompare(b.name));
-  }, [availability, category, search, sort, workload, providers, loading]);
+  }, [category, maxPrice, search, sort, providers, loading]);
 
   function syncUrl() {
     const next = new URLSearchParams();
     if (search) next.set("q", search);
     if (category !== "ALL") next.set("category", category);
-    if (workload !== "All workloads") next.set("workload", workload);
-    if (availability !== "All availability") next.set("availability", availability);
+    if (maxPrice.trim()) next.set("maxPrice", maxPrice.trim());
     if (sort !== "Recommended") next.set("sort", sort);
     router.replace(`${pathname}${next.toString() ? `?${next.toString()}` : ""}`, { scroll: false });
   }
 
   function clearFilters() {
-    setSearch(""); setCategory(initialCategory ?? "ALL"); setWorkload("All workloads"); setAvailability("All availability"); setSort("Recommended");
+    setSearch(""); setCategory(initialCategory ?? "ALL"); setMaxPrice(""); setSort("Recommended");
     router.replace(pathname, { scroll: false });
   }
 
@@ -211,10 +209,9 @@ export function MarketplaceBrowser({ initialCategory }: MarketplaceBrowserProps)
         <div className="flex gap-2"><button type="button" onClick={() => setShowFilters((value) => !value)} className="inline-flex items-center gap-2 rounded-xl border border-white/10 px-3 py-3 text-xs text-[#c7c7d0] hover:bg-white/5 lg:hidden"><SlidersHorizontal size={15} /> Filters</button><button type="button" onClick={syncUrl} className="rounded-xl bg-[var(--volcano)] px-4 py-3 text-xs font-medium text-white hover:bg-[var(--volcano-bright)]">Search inventory</button></div>
       </div>
       <div className="mt-5 grid gap-5 lg:grid-cols-[220px_1fr]">
-        <aside className={`h-fit rounded-2xl border border-white/10 bg-[#15161d] p-4 ${showFilters ? "" : "max-lg:hidden"}`}><div className="mb-5 flex items-center justify-between"><span className="flex items-center gap-2 text-sm font-medium text-white"><Filter size={15} className="text-[var(--volcano-bright)]" /> Filters</span><button type="button" onClick={clearFilters} className="text-[11px] text-[#858691] hover:text-white">Clear</button></div><div className="space-y-5"><label className="block"><span className="mb-2 block text-[11px] uppercase tracking-[0.12em] text-[#71727d]">Category</span><select value={category} onChange={(event) => setCategory(event.target.value as "ALL" | ResourceCategory)} className={selectClass}><option value="ALL">All resources</option><option value="GPU">GPU</option><option value="CPU">CPU</option></select></label><label className="block"><span className="mb-2 block text-[11px] uppercase tracking-[0.12em] text-[#71727d]">Workload</span><select value={workload} onChange={(event) => setWorkload(event.target.value)} className={selectClass}><option>All workloads</option><option>Training</option><option>Inference</option><option>Rendering</option><option>Simulation</option><option>Development</option><option>Research</option></select></label><label className="block"><span className="mb-2 block text-[11px] uppercase tracking-[0.12em] text-[#71727d]">Availability</span><select value={availability} onChange={(event) => setAvailability(event.target.value)} className={selectClass}><option>All availability</option><option>Available</option><option>Limited</option></select></label></div></aside>
+        <aside className={`h-fit rounded-2xl border border-white/10 bg-[#15161d] p-4 ${showFilters ? "" : "max-lg:hidden"}`}><div className="mb-5 flex items-center justify-between"><span className="flex items-center gap-2 text-sm font-medium text-white"><Filter size={15} className="text-[var(--volcano-bright)]" /> Filters</span><button type="button" onClick={clearFilters} className="text-xs text-[#858691] hover:text-white">Clear</button></div><div className="space-y-5"><label className="block"><span className="mb-2 block text-xs uppercase tracking-[0.12em] text-[#71727d]">Category</span><select value={category} onChange={(event) => setCategory(event.target.value as "ALL" | ResourceCategory)} className={selectClass}><option value="ALL">All resources</option><option value="GPU">GPU</option><option value="CPU">CPU</option></select></label><label className="block"><span className="mb-2 block text-xs uppercase tracking-[0.12em] text-[#71727d]">Max price ($/hr)</span><input type="number" min="0" step="0.05" value={maxPrice} onChange={(event) => setMaxPrice(event.target.value)} onKeyDown={(event) => event.key === "Enter" && syncUrl()} placeholder="No limit" className={selectClass} /></label></div></aside>
         <section><div className="mb-5 flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><p className="text-sm text-[#a5a6b0]"><span className="font-medium text-white">{results.length}</span> {results.length === 1 ? "machine" : "machines"} available</p><p className="mt-1 text-xs text-[#686974]">Live providers connected to the Volcore network.</p></div><label className="relative flex items-center gap-2 text-xs text-[#888994]">Sort by <select value={sort} onChange={(event) => setSort(event.target.value)} className="appearance-none rounded-lg border border-white/10 bg-[#15161d] px-3 py-2 pr-7 text-xs text-[#d4d4da] outline-none"><option>Recommended</option><option>Price: low to high</option><option>Price: high to low</option></select><ChevronDown size={13} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" /></label></div>{results.length ? <div className="grid gap-3 md:grid-cols-2">{results.map((listing) => <ListingCard key={listing.id} listing={listing} saved={savedIds.has(listing.id)} onToggleSaved={toggleSaved} />)}</div> : <div className="rounded-2xl border border-dashed border-white/15 bg-[#15161d] px-6 py-16 text-center"><Gauge size={22} className="mx-auto text-[var(--volcano)]" /><h3 className="mt-4 text-lg font-medium text-white">No machines available</h3><p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-[#858691]">Start Volcore Host on a machine to make it appear here.</p><button type="button" onClick={clearFilters} className="mt-5 inline-flex items-center gap-2 rounded-full border border-white/15 px-4 py-2 text-xs text-white hover:bg-white/5"><X size={14} /> Clear filters</button></div>}</section>
       </div>
-      <div className="mt-8 flex items-center gap-2 rounded-xl border border-emerald-400/25 bg-emerald-400/5 px-4 py-3 text-xs text-emerald-300"><Sparkles size={15} /> Live providers from the Volcore network. Online machines appear automatically.</div>
     </main>
   );
 }
