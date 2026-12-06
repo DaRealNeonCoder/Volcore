@@ -1,8 +1,9 @@
 "use client";
 
-import { useActionState, useEffect } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { OwnerView, SwarmCounts } from "@/lib/swarm-types";
+import { SWARM_GOALS } from "../../../../server/lib/swarm-goals.js";
 import { manageTask } from "./actions";
 
 type Count = keyof SwarmCounts;
@@ -22,7 +23,18 @@ export function OwnerConsole({ view }: { view: OwnerView }) {
   const { task, items } = view;
   const router = useRouter();
   const [result, action, pending] = useActionState(manageTask, null);
+  const [titleDraft, setTitleDraft] = useState("");
+  const [briefDraft, setBriefDraft] = useState("");
+  const [assignmentsDraft, setAssignmentsDraft] = useState("");
   const active = task?.state === "active";
+
+  function applyGoalPreset(goalId: string) {
+    const goal = SWARM_GOALS.find((entry) => entry.id === goalId);
+    if (!goal) return;
+    setTitleDraft(goal.title);
+    setBriefDraft(goal.brief);
+    setAssignmentsDraft(goal.stages.map((stage) => stage.join("\n")).join("\n\n"));
+  }
   const counts: Record<Count, number> = { queued: 0, working: 0, review: 0, accepted: 0 };
   for (const item of items) counts[item.state] += 1;
 
@@ -47,11 +59,21 @@ export function OwnerConsole({ view }: { view: OwnerView }) {
     </p>}
 
     {task?.state !== "active" && !view.nextTaskId && <form action={action} className="mt-6 grid gap-4 rounded-xl border border-white/10 p-5">
-      <h2 className="text-xl font-semibold">Publish a task</h2>
-      <label>Title<input className={control} name="title" required maxLength={150} /></label>
-      <label>Public goal and expected deliverable<textarea className={control} rows={3} name="brief" required maxLength={5000} /></label>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-xl font-semibold">Publish a task</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-[#aaaab4]">Goal presets:</span>
+          {SWARM_GOALS.map((goal) => (
+            <button key={goal.id} type="button" className={button} onClick={() => applyGoalPreset(goal.id)}>
+              {goal.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <label>Title<input className={control} name="title" value={titleDraft} onChange={(e) => setTitleDraft(e.target.value)} required maxLength={150} /></label>
+      <label>Public goal and expected deliverable<textarea className={control} rows={3} name="brief" value={briefDraft} onChange={(e) => setBriefDraft(e.target.value)} required maxLength={5000} /></label>
       <label>Public assignments <span className="text-sm text-[#aaaab4]">(optional)</span>
-        <textarea className={control} rows={5} name="assignments" aria-describedby="stages-help" />
+        <textarea className={control} rows={5} name="assignments" value={assignmentsDraft} onChange={(e) => setAssignmentsDraft(e.target.value)} aria-describedby="stages-help" />
       </label>
       <p id="stages-help" className="text-sm leading-6 text-[#aaaab4]">
         One assignment per line, up to 32. A blank line starts a new stage. With this field empty, three volunteers investigate prior work, a candidate solution, and counterexamples, then a fourth synthesizes their accepted findings.

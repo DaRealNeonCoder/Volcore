@@ -2,6 +2,7 @@ import "server-only";
 import { ipAddress } from "@vercel/functions";
 import { headers } from "next/headers";
 import { fixedWindowLimit, hashToken } from "../../server/lib/auth.js";
+import { getDefaultSwarmGoal } from "../../server/lib/swarm-goals.js";
 import { RequestError } from "../../server/lib/swarm-service.js";
 import { auth } from "./auth";
 import { runSwarmCommand } from "./swarm-db";
@@ -28,9 +29,28 @@ function swarmFetch(base: string, route: string, init?: RequestInit) {
   });
 }
 
+async function remoteSwarmStatus(base: string) {
+  const res = await swarmFetch(base, "status");
+  if (!res.ok) return res;
+  const data = await res.json().catch(() => null) as { task?: unknown } | null;
+  if (data && !data.task) {
+    const defaultGoal = getDefaultSwarmGoal();
+    const key = process.env.VOLCORE_INTERNAL_API_KEY;
+    if (defaultGoal && key) {
+      await swarmFetch(base, "owner/create", {
+        method: "POST",
+        headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+        body: JSON.stringify({ title: defaultGoal.title, brief: defaultGoal.brief, stages: defaultGoal.stages }),
+      }).catch(() => {});
+      return swarmFetch(base, "status");
+    }
+  }
+  return Response.json(data, { headers: noStore });
+}
+
 export function swarmStatusRequest() {
   const base = coordinatorUrl();
-  return base ? swarmFetch(base, "status") : embeddedSwarmStatus();
+  return base ? remoteSwarmStatus(base) : embeddedSwarmStatus();
 }
 
 async function readBody(req: Request) {
@@ -69,7 +89,21 @@ function unavailable(error: unknown) {
 
 async function embeddedSwarmStatus() {
   try {
-    return Response.json(await runSwarmCommand("status"), { headers: noStore });
+    let data = await runSwarmCommand("status") as { task?: unknown } | undefined;
+    if (data && !data.task) {
+      const defaultGoal = getDefaultSwarmGoal();
+      if (defaultGoal) {
+        try {
+          await runSwarmCommand("owner/create", {
+            body: { title: defaultGoal.title, brief: defaultGoal.brief, stages: defaultGoal.stages },
+          });
+        } catch {
+          // Concurrent status requests may race to seed the default goal; re-read status below.
+        }
+        data = await runSwarmCommand("status") as { task?: unknown } | undefined;
+      }
+    }
+    return Response.json(data, { headers: noStore });
   } catch (error) {
     return unavailable(error);
   }
@@ -102,7 +136,8 @@ async function embeddedSwarmRequest(path: string, req: Request) {
 
 export function publicSwarmRequest(path: string, req: Request, init: RequestInit) {
   const base = coordinatorUrl();
-  return base ? swarmFetch(base, path, init) : embeddedSwarmRequest(path, req);
+  if (base) return path === "status" ? remoteSwarmStatus(base) : swarmFetch(base, path, init);
+  return embeddedSwarmRequest(path, req);
 }
 
 // `route` is "" for the latest task, a bare action such as "create", or a task ID to open that task.
