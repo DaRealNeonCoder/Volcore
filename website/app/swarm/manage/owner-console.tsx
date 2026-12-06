@@ -61,14 +61,16 @@ export function OwnerConsole({ view }: { view: OwnerView }) {
     {task?.state !== "active" && !view.nextTaskId && <form action={action} className="mt-6 grid gap-4 rounded-xl border border-white/10 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-xl font-semibold">Publish a task</h2>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-[#aaaab4]">Goal presets:</span>
-          {SWARM_GOALS.map((goal) => (
-            <button key={goal.id} type="button" className={button} onClick={() => applyGoalPreset(goal.id)}>
-              {goal.label}
-            </button>
-          ))}
-        </div>
+        {SWARM_GOALS.some((goal) => goal.mode === "internal" && goal.stages.length > 0) && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-[#aaaab4]">Goal presets:</span>
+            {SWARM_GOALS.filter((goal) => goal.mode === "internal" && goal.stages.length > 0).map((goal) => (
+              <button key={goal.id} type="button" className={button} onClick={() => applyGoalPreset(goal.id)}>
+                {goal.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       <label>Title<input className={control} name="title" value={titleDraft} onChange={(e) => setTitleDraft(e.target.value)} required maxLength={150} /></label>
       <label>Public goal and expected deliverable<textarea className={control} rows={3} name="brief" value={briefDraft} onChange={(e) => setBriefDraft(e.target.value)} required maxLength={5000} /></label>

@@ -3,6 +3,11 @@ export type SwarmGoal = {
   slug: string;
   label: string;
   title: string;
+  mode: "external" | "internal";
+  sourceUrl?: string;
+  joinUrl?: string;
+  siteUrl?: string;
+  repoUrl?: string;
   brief: string;
   defaultActive?: boolean;
   stages: string[][];
