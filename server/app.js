@@ -25,6 +25,16 @@ import { newToken, hashToken, safeEqualHex, requireInternalKey, requireRenter, r
 import { openStore, TRUST, adjustTrust } from './lib/store.js';
 import { runPayouts, createPayoutProcessor, PayoutError } from './lib/payouts.js';
 import { pickProvider } from './lib/matching.js';
+import {
+  aggregatePublicModels,
+  calculateReservation,
+  calculateSettlement,
+  InferenceValidationError,
+  openAiError,
+  parseChatCompletionRequest,
+  pickInferenceProvider,
+  sanitizeInferenceOffer,
+} from './lib/inference.js';
 import { swarmRouter } from './lib/swarm.js';
 import { newLinkCode, normalizeLinkCode, LINK_CODE_LENGTH, LINK_CODE_TTL_MS, LINK_CODE_COOLDOWN_MS } from './lib/link-codes.js';
 import { startOnboarding, accountReadiness, OnboardingError } from './lib/stripe-onboarding.js';
@@ -103,6 +113,7 @@ export function createVolcoreServer(config) {
     payoutOnboarding = {},   // { returnUrl, refreshUrl, country } for Stripe's hosted onboarding
     payoutRequestCooldownMs = 10_000, // one Stripe lookup per host this often
     linkCodeCooldownMs = LINK_CODE_COOLDOWN_MS, // one new link code per host this often
+    inferenceTimeoutMs = 180_000, // max wait for a local model response / stall
     trustProxy = false,
     enrollLimit = { windowMs: 3_600_000, max: 5 }, // per IP
     log = console,
@@ -127,7 +138,8 @@ export function createVolcoreServer(config) {
 
   const server = createServer(app);
   // Only live connections live here; everything that must survive a restart is in the store.
-  const live = new Map();     // providerId -> { ws, hardware, policy, sandbox, lastSeen, busyJobId }
+  const live = new Map();     // providerId -> { ws, hardware, policy, sandbox, inference, activeInferenceIds, lastSeen, busyJobId }
+  const inFlightInference = new Map(); // requestId -> active inference session
   const publicClients = new Set();
   const payoutRequestedAt = new Map(); // providerId -> time of its last payout_account_request
   const linkCodeRequestedAt = new Map(); // providerId -> time of its last link_code_request
@@ -141,13 +153,25 @@ export function createVolcoreServer(config) {
   function publicProvider(id) {
     const rec = store.providers.get(id);
     const l = live.get(id);
+    const activeInferenceCount = l?.activeInferenceIds?.size ?? 0;
+    const inference = l?.inference && !rec?.quarantined
+      ? {
+        ...l.inference,
+        activeRequests: activeInferenceCount,
+        available: activeInferenceCount < l.inference.maxConcurrent,
+      }
+      : null;
+    const inferenceFull = Boolean(inference && !inference.available);
+    const canCompute = Boolean(l?.sandbox?.ok);
+    const isBusy = Boolean(l?.busyJobId || (inferenceFull && !canCompute));
     return {
       id,
-      status: l && !rec?.quarantined ? (l.busyJobId ? 'busy' : 'online') : 'offline',
+      status: l && !rec?.quarantined ? (isBusy ? 'busy' : 'online') : 'offline',
       tier: rec?.tier ?? 'community',
       trustScore: rec?.trustScore ?? TRUST.initial,
       hardware: l?.hardware ?? rec?.hardware ?? null,
       gpuAvailable: !!(l?.policy?.allowGpu && l?.sandbox?.gpu),
+      inference,
       lastSeen: l?.lastSeen ?? rec?.lastSeen ?? null,
       // What a renter is charged per hour of runtime. Same numbers the escrow uses.
       rates: { cpuPerHour: RATE.cpuPerHour, gpuPerHour: RATE.gpuPerHour },
@@ -201,6 +225,57 @@ export function createVolcoreServer(config) {
     });
   }
 
+  function inferenceCandidates() {
+    return [...live].map(([id, l]) => {
+      const rec = store.providers.get(id) ?? {};
+      return {
+        id,
+        tier: rec.tier ?? 'community',
+        trustScore: rec.trustScore ?? TRUST.initial,
+        quarantined: !!rec.quarantined,
+        inference: l.inference ?? null,
+        activeInferenceCount: l.activeInferenceIds?.size ?? 0,
+      };
+    });
+  }
+
+  function finalizeInference(requestId, { status, billedMicros = 0, promptTokens = null, completionTokens = null, error = null }) {
+    const entry = inFlightInference.get(requestId);
+    if (!entry || entry.finished) return null;
+    entry.finished = true;
+    inFlightInference.delete(requestId);
+    const l = live.get(entry.providerId);
+    if (l?.activeInferenceIds) l.activeInferenceIds.delete(requestId);
+    const rec = store.providers.get(entry.providerId);
+    const now = Date.now();
+    entry.record.status = status;
+    entry.record.promptTokens = promptTokens;
+    entry.record.completionTokens = completionTokens;
+    entry.record.error = error;
+    entry.record.completedAt = now;
+    store.settleInference(entry.record, billedMicros, { held: !!rec?.quarantined, now });
+    broadcastProvider(entry.providerId);
+    return entry;
+  }
+
+  function failProviderInference(providerId, message, httpStatus = 502) {
+    for (const [requestId, entry] of [...inFlightInference]) {
+      if (entry.providerId !== providerId) continue;
+      finalizeInference(requestId, { status: 'failed', billedMicros: 0, error: message });
+      if (!entry.res.writableEnded) {
+        if (entry.res.headersSent) {
+          if (entry.stream) {
+            entry.res.write(`data: ${JSON.stringify({ error: { message, type: 'server_error', code: 'provider_disconnected' } })}\n\n`);
+            entry.res.write('data: [DONE]\n\n');
+          }
+          entry.res.end();
+        } else {
+          openAiError(entry.res, httpStatus, message, 'server_error', 'provider_disconnected');
+        }
+      }
+    }
+  }
+
   function quarantine(providerId, reason) {
     const rec = store.providers.update(providerId, (r) => {
       if (!r.quarantined) adjustTrust(r, TRUST.tamper);
@@ -217,6 +292,7 @@ export function createVolcoreServer(config) {
       settleJob(job, 0);
       send(live.get(providerId)?.ws, 'job_cancel', { jobId: job.id });
     }
+    failProviderInference(providerId, 'provider quarantined', 503);
     log.warn(`provider ${providerId} quarantined: ${reason}`);
     broadcastProvider(providerId);
   }
@@ -269,7 +345,16 @@ export function createVolcoreServer(config) {
       state.providerId = rec.id;
       const prev = live.get(rec.id);
       if (prev && prev.ws !== ws) prev.ws.close(4409, 'replaced by a newer connection');
-      live.set(rec.id, { ws, hardware: rec.hardware ?? null, policy: null, sandbox: null, lastSeen: Date.now(), busyJobId: null });
+      live.set(rec.id, {
+        ws,
+        hardware: rec.hardware ?? null,
+        policy: null,
+        sandbox: null,
+        inference: null,
+        activeInferenceIds: new Set(),
+        lastSeen: Date.now(),
+        busyJobId: null,
+      });
       send(ws, 'auth_ok', { providerId: rec.id, quarantined: !!rec.quarantined, trustScore: rec.trustScore, tier: rec.tier });
       broadcastProvider(rec.id);
       return;
@@ -282,10 +367,132 @@ export function createVolcoreServer(config) {
 
     switch (event) {
       case 'provider_register': {
-        l.hardware = sanitizeHardware(data.hardware);
-        l.policy = sanitizePolicy(data.policy);
+        if (data.hardware !== undefined) l.hardware = sanitizeHardware(data.hardware);
+        if (data.policy !== undefined) l.policy = sanitizePolicy(data.policy);
+        if (data.inference !== undefined) l.inference = sanitizeInferenceOffer(data.inference);
         store.providers.update(id, (r) => { r.hardware = l.hardware; r.lastSeen = l.lastSeen; });
         broadcastProvider(id);
+        break;
+      }
+      case 'inference_register': {
+        l.inference = sanitizeInferenceOffer(data?.offer === undefined ? data : data.offer);
+        broadcastProvider(id);
+        break;
+      }
+      case 'inference_chunk': {
+        const requestId = str(data?.requestId, 64);
+        const entry = inFlightInference.get(requestId);
+        if (!entry || entry.providerId !== id || entry.finished) return;
+        entry.deadline = Date.now() + inferenceTimeoutMs;
+        const chunk = data?.chunk;
+        if (chunk && typeof chunk === 'object') {
+          if (chunk.usage && typeof chunk.usage === 'object') {
+            entry.reportedUsage = chunk.usage;
+          }
+          const delta = chunk.choices?.[0]?.delta;
+          if (typeof delta?.content === 'string') entry.outputChars += delta.content.length;
+          if (typeof delta?.reasoning_content === 'string') entry.outputChars += delta.reasoning_content.length;
+          if (Array.isArray(delta?.tool_calls)) entry.outputChars += JSON.stringify(delta.tool_calls).length;
+          if (entry.stream && !entry.res.writableEnded) {
+            const outChunk = { ...chunk, id: chunk.id || entry.record.id, model: entry.record.model };
+            entry.res.write(`data: ${JSON.stringify(outChunk)}\n\n`);
+            entry.chunksSent += 1;
+          }
+        }
+        break;
+      }
+      case 'inference_done': {
+        const requestId = str(data?.requestId, 64);
+        const entry = inFlightInference.get(requestId);
+        if (!entry || entry.providerId !== id || entry.finished) return;
+        const responseObj = data?.response && typeof data.response === 'object' ? data.response : null;
+        if (responseObj) {
+          const msg = responseObj.choices?.[0]?.message;
+          if (typeof msg?.content === 'string') entry.outputChars = Math.max(entry.outputChars, msg.content.length);
+          if (typeof msg?.reasoning_content === 'string') entry.outputChars = Math.max(entry.outputChars, msg.reasoning_content.length);
+          if (Array.isArray(msg?.tool_calls)) entry.outputChars = Math.max(entry.outputChars, JSON.stringify(msg.tool_calls).length);
+        }
+        const usage = data?.usage ?? responseObj?.usage ?? entry.reportedUsage ?? {};
+        const settled = calculateSettlement({
+          reportedPromptTokens: usage.prompt_tokens,
+          reportedCompletionTokens: usage.completion_tokens,
+          outputChars: entry.outputChars,
+          maxPromptTokens: entry.maxPromptTokens,
+          effectiveMaxTokens: entry.effectiveMaxTokens,
+          pricing: entry.pricing,
+          reservedMicros: entry.record.reservedMicros,
+        });
+        finalizeInference(requestId, {
+          status: 'completed',
+          billedMicros: settled.billedMicros,
+          promptTokens: settled.promptTokens,
+          completionTokens: settled.completionTokens,
+        });
+        store.providers.update(id, (r) => { adjustTrust(r, TRUST.completed); r.completedJobs = (r.completedJobs ?? 0) + 1; });
+
+        const finalUsage = {
+          prompt_tokens: settled.promptTokens,
+          completion_tokens: settled.completionTokens,
+          total_tokens: settled.promptTokens + settled.completionTokens,
+        };
+        if (!entry.res.writableEnded) {
+          if (entry.stream) {
+            entry.res.write(`data: ${JSON.stringify({
+              id: entry.record.id,
+              object: 'chat.completion.chunk',
+              created: Math.floor(entry.record.createdAt / 1000),
+              model: entry.record.model,
+              choices: [],
+              usage: finalUsage,
+            })}\n\n`);
+            entry.res.write('data: [DONE]\n\n');
+            entry.res.end();
+          } else if (responseObj) {
+            entry.res.status(200).json({
+              ...responseObj,
+              id: responseObj.id || entry.record.id,
+              object: responseObj.object || 'chat.completion',
+              created: responseObj.created || Math.floor(entry.record.createdAt / 1000),
+              model: entry.record.model,
+              usage: finalUsage,
+            });
+          } else {
+            entry.res.status(200).json({
+              id: entry.record.id,
+              object: 'chat.completion',
+              created: Math.floor(entry.record.createdAt / 1000),
+              model: entry.record.model,
+              choices: [{
+                index: 0,
+                message: { role: 'assistant', content: str(data?.content, MAX_RESULT_CHARS) },
+                finish_reason: str(data?.finishReason, 32) || 'stop',
+              }],
+              usage: finalUsage,
+            });
+          }
+        }
+        break;
+      }
+      case 'inference_error': {
+        const requestId = str(data?.requestId, 64);
+        const entry = inFlightInference.get(requestId);
+        if (!entry || entry.providerId !== id || entry.finished) return;
+        const message = str(data?.message, 300) || 'local model failed to process request';
+        const httpStatus = Number.isInteger(data?.status) && data.status >= 400 && data.status < 600
+          ? data.status
+          : 502;
+        finalizeInference(requestId, { status: 'failed', billedMicros: 0, error: message });
+        if (!entry.res.writableEnded) {
+          if (entry.res.headersSent) {
+            if (entry.stream) {
+              entry.res.write(`data: ${JSON.stringify({ error: { message, type: 'server_error', code: 'inference_error' } })}\n\n`);
+              entry.res.write('data: [DONE]\n\n');
+            }
+            entry.res.end();
+          } else {
+            openAiError(entry.res, httpStatus, message, httpStatus < 500 ? 'invalid_request_error' : 'server_error', 'inference_error');
+          }
+        }
         break;
       }
       case 'provider_heartbeat':
@@ -432,6 +639,7 @@ export function createVolcoreServer(config) {
         const id = state.providerId;
         if (id && live.get(id)?.ws === ws) {
           live.delete(id);
+          failProviderInference(id, 'provider disconnected', 502);
           broadcastProvider(id);
         }
       });
@@ -447,6 +655,23 @@ export function createVolcoreServer(config) {
   app.get('/api/providers/:id', (req, res) => {
     if (!store.providers.get(req.params.id)) return res.status(404).json({ error: 'provider not found' });
     res.json(publicProvider(req.params.id));
+  });
+
+  function listPublicModels() {
+    return aggregatePublicModels(store.providers.list().map((r) => publicProvider(r.id)));
+  }
+  function findPublicModel(id) {
+    const needle = String(id ?? '').toLowerCase();
+    return listPublicModels().data.find((m) => m.id.toLowerCase() === needle) ?? null;
+  }
+
+  app.get(['/api/models', '/v1/models'], (req, res) => {
+    res.json(listPublicModels());
+  });
+  app.get(['/api/models/:id', '/v1/models/:id'], (req, res) => {
+    const model = findPublicModel(req.params.id);
+    if (!model) return openAiError(res, 404, `model '${req.params.id}' not found`, 'invalid_request_error', 'model_not_found');
+    res.json(model);
   });
 
   // A new machine gets an id + secret. It starts as an unproven community
@@ -524,6 +749,152 @@ export function createVolcoreServer(config) {
 
   renter.get('/billing', (req, res) => {
     res.json(store.renterSummary(req.renterId));
+  });
+
+  renter.get('/inference', (req, res) => {
+    res.json(store.inference.listForRenter(req.renterId));
+  });
+
+  renter.get('/v1/models', (req, res) => {
+    res.json(listPublicModels());
+  });
+
+  renter.get('/v1/models/:id', (req, res) => {
+    const model = findPublicModel(req.params.id);
+    if (!model) return openAiError(res, 404, `model '${req.params.id}' not found`, 'invalid_request_error', 'model_not_found');
+    res.json(model);
+  });
+
+  renter.post('/v1/chat/completions', (req, res) => {
+    let spec;
+    try {
+      spec = parseChatCompletionRequest(req.body, {
+        headerProviderId: req.header('x-volcore-provider') ?? '',
+      });
+    } catch (e) {
+      if (e instanceof InferenceValidationError) {
+        return openAiError(res, e.status, e.message, e.type, e.code);
+      }
+      throw e;
+    }
+
+    const allCandidates = inferenceCandidates();
+    const provider = pickInferenceProvider(allCandidates, {
+      modelId: spec.modelId,
+      providerId: spec.providerId,
+    });
+    if (!provider) {
+      const needle = spec.modelId.toLowerCase();
+      const anyMatching = allCandidates.some((c) => !c.quarantined && c.inference?.modelId.toLowerCase() === needle
+        && (!spec.providerId || c.id === spec.providerId));
+      if (anyMatching) {
+        return openAiError(res, 503, `All providers serving '${spec.modelId}' are currently busy. Retry shortly.`, 'server_error', 'server_overloaded');
+      }
+      return openAiError(res, 404, `No online provider is offering model '${spec.modelId}'.`, 'invalid_request_error', 'model_not_found');
+    }
+
+    const offer = provider.inference;
+    const { maxPromptTokens, effectiveMaxTokens, reservedMicros } = calculateReservation(spec, offer);
+    const now = Date.now();
+    const requestId = `inf_${crypto.randomUUID().replace(/-/g, '')}`;
+    const record = {
+      id: requestId,
+      renterId: req.renterId,
+      providerId: provider.id,
+      model: offer.modelId,
+      status: 'in_flight',
+      inputRatePerMillion: offer.pricing.inputPerMillion,
+      outputRatePerMillion: offer.pricing.outputPerMillion,
+      reservedMicros,
+      billedMicros: null,
+      billedAmount: null,
+      promptTokens: null,
+      completionTokens: null,
+      createdAt: now,
+      completedAt: null,
+      error: null,
+    };
+
+    if (!store.reserveForInference(record)) {
+      const { available } = store.renterBalance(req.renterId);
+      const neededUsd = round6(reservedMicros / 1e6);
+      return openAiError(
+        res,
+        402,
+        `Not enough credits: this request reserves up to $${neededUsd} and you have $${available} available.`,
+        'insufficient_quota',
+        'insufficient_quota',
+      );
+    }
+
+    const l = live.get(provider.id);
+    if (!l) {
+      store.settleInference(record, 0, { now: Date.now() });
+      return openAiError(res, 503, 'Selected provider went offline.', 'server_error', 'provider_offline');
+    }
+
+    l.activeInferenceIds.add(requestId);
+    const entry = {
+      record,
+      providerId: provider.id,
+      stream: spec.stream,
+      res,
+      maxPromptTokens,
+      effectiveMaxTokens,
+      pricing: offer.pricing,
+      outputChars: 0,
+      reportedUsage: null,
+      chunksSent: 0,
+      startedAt: now,
+      deadline: now + inferenceTimeoutMs,
+      finished: false,
+    };
+    inFlightInference.set(requestId, entry);
+    broadcastProvider(provider.id);
+
+    res.setHeader('X-Volcore-Request-Id', requestId);
+    res.setHeader('X-Volcore-Provider', provider.id);
+    if (spec.stream) {
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.flushHeaders?.();
+    }
+
+    // If the renter disconnects mid-request, cancel generation on the host and
+    // settle only for tokens already delivered (0 if nothing was streamed yet).
+    res.on('close', () => {
+      if (res.writableEnded || entry.finished) return;
+      send(live.get(provider.id)?.ws, 'inference_cancel', { requestId });
+      const billed = entry.chunksSent > 0
+        ? calculateSettlement({
+          reportedPromptTokens: entry.reportedUsage?.prompt_tokens,
+          reportedCompletionTokens: entry.reportedUsage?.completion_tokens,
+          outputChars: entry.outputChars,
+          maxPromptTokens: entry.maxPromptTokens,
+          effectiveMaxTokens: entry.effectiveMaxTokens,
+          pricing: entry.pricing,
+          reservedMicros: entry.record.reservedMicros,
+        })
+        : { promptTokens: 0, completionTokens: 0, billedMicros: 0 };
+      finalizeInference(requestId, {
+        status: 'cancelled',
+        billedMicros: billed.billedMicros,
+        promptTokens: billed.promptTokens,
+        completionTokens: billed.completionTokens,
+        error: 'client disconnected',
+      });
+    });
+
+    send(l.ws, 'inference_offer', {
+      requestId,
+      stream: spec.stream,
+      payload: {
+        ...spec.payload,
+        max_tokens: effectiveMaxTokens,
+      },
+    });
   });
 
   renter.get('/jobs', (req, res) => {
@@ -720,13 +1091,42 @@ export function createVolcoreServer(config) {
         store.providers.update(job.providerId, (r) => adjustTrust(r, TRUST.providerFault));
       }
     }
+    // Clean up timed-out or orphaned inference requests so renter credits never stay stuck.
+    for (const [requestId, entry] of [...inFlightInference]) {
+      if (now > entry.deadline) {
+        send(live.get(entry.providerId)?.ws, 'inference_cancel', { requestId });
+        finalizeInference(requestId, { status: 'failed', billedMicros: 0, error: 'provider timed out' });
+        store.providers.update(entry.providerId, (r) => adjustTrust(r, TRUST.providerFault));
+        if (!entry.res.writableEnded) {
+          if (entry.res.headersSent) {
+            if (entry.stream) {
+              entry.res.write(`data: ${JSON.stringify({ error: { message: 'provider timed out', type: 'server_error', code: 'timeout' } })}\n\n`);
+              entry.res.write('data: [DONE]\n\n');
+            }
+            entry.res.end();
+          } else {
+            openAiError(entry.res, 504, 'Provider timed out before completing the request.', 'server_error', 'timeout');
+          }
+        }
+      }
+    }
+    for (const row of store.inference.listInFlight()) {
+      if (!inFlightInference.has(row.id)) {
+        row.status = 'failed';
+        row.error = 'interrupted by server restart';
+        row.completedAt = now;
+        store.settleInference(row, 0, { now });
+      }
+    }
     // Finished jobs are forgotten after a day (results are the renter's to keep).
     // Their payout rows stay: the ledger outlives the job retention window.
     store.jobs.purgeFinishedBefore(now - 86_400_000);
+    store.inference.purgeFinishedBefore(now - 86_400_000);
     for (const [id, l] of live) {
       if (now - l.lastSeen > HEARTBEAT_STALE_MS) {
         l.ws.terminate();
         live.delete(id);
+        failProviderInference(id, 'provider heartbeat timed out', 504);
         broadcastProvider(id);
       }
     }

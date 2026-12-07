@@ -4,13 +4,13 @@ export default function PricingPage() {
   return (
     <ContentPage
       eyebrow="Pricing"
-      title="Pay for minutes used."
-      description="Volcore uses transparent hourly rates ($0.50/hr for GPU jobs, $0.10/hr for CPU jobs) metered against prepaid credits."
+      title="Pay for what you use."
+      description="Volcore uses transparent hourly rates ($0.50/hr for GPU jobs, $0.10/hr for CPU jobs) and per-1M-token rates (default $0.15/1M input, $0.60/1M output) for locally hosted OpenAI-compatible models—all metered against prepaid credits."
       action={{ label: "Browse marketplace", href: "/marketplace" }}
       cards={[
-        { title: "Escrow up front", description: "When a host accepts a job, its maximum time-limit cost is held from your available credits so nothing overdraws." },
-        { title: "Metered settlement", description: "When the job ends or you cancel a running job, only the runtime used is charged and the remainder is released." },
-        { title: "$0 on host faults", description: "If a host declines, lets an offer expire, fails to report, or is quarantined, the entire hold returns to your balance." },
+        { title: "Escrow up front", description: "Jobs escrow their time-limit cost and inference requests escrow their max-token budget from your available credits so nothing overdraws." },
+        { title: "Metered settlement", description: "Jobs settle for exact elapsed runtime and model calls settle for actual prompt + completion tokens, releasing the remainder immediately." },
+        { title: "$0 on host faults", description: "If a host declines, disconnects, times out, fails to report, or is quarantined, the entire hold returns to your balance." },
       ]}
     />
   );

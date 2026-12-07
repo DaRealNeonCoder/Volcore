@@ -57,6 +57,22 @@ export type BillingSummary = {
   entries: BillingEntry[];
 };
 
+/** Locally hosted model advertised by a provider for OpenAI-compatible inference. */
+export type LiveHostInference = {
+  modelId: string;
+  displayName: string;
+  quant: string | null;
+  contextLength: number;
+  maxOutputTokens: number;
+  maxConcurrent: number;
+  activeRequests: number;
+  available: boolean;
+  pricing: {
+    inputPerMillion: number;
+    outputPerMillion: number;
+  };
+};
+
 /** A machine on the Volcore network, as the coordination server describes it publicly. */
 export type LiveHost = {
   id: string;
@@ -73,6 +89,7 @@ export type LiveHost = {
     os?: string;
   } | null;
   gpuAvailable: boolean;
+  inference?: LiveHostInference | null;
   lastSeen?: number | null;
   /** Renter price per runtime hour, USD. */
   rates?: { cpuPerHour: number; gpuPerHour: number };

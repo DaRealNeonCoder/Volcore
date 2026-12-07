@@ -520,6 +520,8 @@ pub fn run() {
             local_ai::local_ai_stop,
             local_ai::local_ai_status,
             local_ai::local_ai_chat,
+            local_ai::local_ai_proxy_chat,
+            local_ai::local_ai_cancel_chat,
             local_ai::local_ai_remove,
             local_ai::local_ai_hub_lookup,
             local_ai::local_ai_inspect,

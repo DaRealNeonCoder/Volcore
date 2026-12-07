@@ -2,6 +2,23 @@ import { ApiKeyPanel } from "@/components/api-key-panel";
 import { CodeBlock } from "@/components/code-block";
 import { PageFooter, PageIntro } from "@/components/page-intro";
 
+const OPENAI_QUICKSTART_CODE = `# Works with Hermes, OpenAI SDK, LiteLLM, OpenCode, Cline, or curl
+export OPENAI_BASE_URL="https://volcore.vercel.app/v1"
+export OPENAI_API_KEY="vc_..."
+
+# 1. List live marketplace models
+curl "$OPENAI_BASE_URL/models"
+
+# 2. Stream a chat completion (billed per 1M tokens from your credits)
+curl "$OPENAI_BASE_URL/chat/completions" \\
+  -H "Authorization: Bearer $OPENAI_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "Qwen3-14B",
+    "stream": true,
+    "messages": [{"role": "user", "content": "Hello from Hermes!"}]
+  }'`;
+
 const QUICKSTART_CODE = `const BASE = "https://volcore.vercel.app";
 const headers = {
   "Content-Type": "application/json",
@@ -40,6 +57,20 @@ type EndpointDoc = {
 };
 
 const ENDPOINTS: EndpointDoc[] = [
+  {
+    method: "GET",
+    path: "/v1/models",
+    auth: "Public",
+    summary: "List live hosted models (OpenAI-compatible)",
+    details: "Returns an OpenAI model list of all locally hosted GGUF models currently online, with context length, quantization, and per-1M-token pricing.",
+  },
+  {
+    method: "POST",
+    path: "/v1/chat/completions",
+    auth: "Bearer token",
+    summary: "Run chat completions on hosted models (OpenAI-compatible)",
+    details: "Standard OpenAI Chat Completions endpoint supporting streaming (SSE), tools, and response_format. Plug directly into Hermes, OpenAI SDK, LiteLLM, or OpenCode. Target a specific host with model@providerId or X-Volcore-Provider.",
+  },
   {
     method: "GET",
     path: "/api/providers",
@@ -104,9 +135,10 @@ export default function DevelopersPage() {
           <div className="space-y-4 rounded-3xl border border-white/10 bg-[#15161d] p-7">
             <p className="text-xs uppercase tracking-[0.18em] text-[var(--volcano-bright)]">Quickstart</p>
             <ApiKeyPanel />
-            <CodeBlock code={QUICKSTART_CODE} label="quickstart.mjs (Node 18+)" />
+            <CodeBlock code={OPENAI_QUICKSTART_CODE} label="OpenAI-compatible / Hermes (curl)" />
+            <CodeBlock code={QUICKSTART_CODE} label="Compute jobs · quickstart.mjs (Node 18+)" />
             <p className="text-xs leading-5 text-[#858691]">
-              Supported runtimes: <code className="text-white">python-3.12</code>, <code className="text-white">node-22</code>, and <code className="text-white">pytorch-2.9-cuda12.8</code>.
+              Supported compute runtimes: <code className="text-white">python-3.12</code>, <code className="text-white">node-22</code>, and <code className="text-white">pytorch-2.9-cuda12.8</code>.
             </p>
           </div>
 

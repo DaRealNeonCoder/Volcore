@@ -67,6 +67,22 @@ export default async function MachinePage({ params }: { params: Promise<{ id: st
                     </div>
                   ))}
                 </div>
+                {host.inference ? (
+                  <div className="mt-6 rounded-2xl border border-[var(--volcano)]/30 bg-[#1b1c24] p-5">
+                    <p className="text-xs uppercase tracking-[0.16em] text-[var(--volcano-bright)]">Hosted local model · OpenAI-compatible</p>
+                    <div className="mt-3 flex flex-wrap items-baseline justify-between gap-2">
+                      <h2 className="text-lg font-medium text-white">{host.inference.displayName}</h2>
+                      <span className="font-mono text-xs text-[#c7c7d0]">{host.inference.modelId}</span>
+                    </div>
+                    <p className="mt-2 text-xs text-[#8e909b]">
+                      Context {host.inference.contextLength.toLocaleString()} tokens
+                      {host.inference.quant ? ` · ${host.inference.quant}` : ""}
+                      {" · "}
+                      ${host.inference.pricing.inputPerMillion.toFixed(2)} / 1M input · ${host.inference.pricing.outputPerMillion.toFixed(2)} / 1M output
+                    </p>
+                    <pre className="mt-3 overflow-x-auto rounded-xl border border-white/10 bg-[#101117] p-3 font-mono text-xs text-[#d7d7dd]">{`OPENAI_BASE_URL=https://volcore.vercel.app/v1\nOPENAI_API_KEY=<your vc_... key>\nMODEL=${host.inference.modelId}@${host.id}`}</pre>
+                  </div>
+                ) : null}
               </section>
 
               <aside className="h-fit rounded-3xl border border-white/10 bg-[#15161d] p-6 lg:sticky lg:top-8">

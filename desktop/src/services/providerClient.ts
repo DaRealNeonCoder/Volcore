@@ -1,3 +1,5 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import type { HardwareSnapshot, ResourceConfig } from "../types";
 import { serverConfigError, volcoreServerUrl } from "./config";
 import {
@@ -34,7 +36,26 @@ export interface ConnectionState {
   fatalError: string | null;
 }
 
+export interface InferenceOffer {
+  modelId: string;
+  displayName: string;
+  quant: string | null;
+  contextLength: number;
+  maxOutputTokens: number;
+  maxConcurrent: number;
+  inputPerMillion: number;
+  outputPerMillion: number;
+}
+
+export interface InferenceActivity {
+  connected: boolean;
+  served: number;
+  active: number;
+  lastError: string | null;
+}
+
 type ConnectionListener = (state: ConnectionState) => void;
+type InferenceListener = (activity: InferenceActivity) => void;
 
 let ws: WebSocket | null = null;
 let credentials: ProviderCredentials | null = null;
@@ -42,6 +63,12 @@ let hardware: HardwareSnapshot | null = null;
 let policy: ProviderPolicy | null = null;
 let acceptingJobs = true;
 let lastSandbox: SandboxReport | null = null;
+let inferenceOffer: InferenceOffer | null = null;
+let inferenceOnly = false;
+let inferenceServed = 0;
+let inferenceActive = 0;
+let inferenceLastError: string | null = null;
+let unlistenInferenceChunks: (() => void) | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 let sandboxTimer: ReturnType<typeof setInterval> | null = null;
@@ -50,6 +77,7 @@ let stopped = true;
 let connectionState: ConnectionState = { connected: false, quarantined: false, fatalError: null };
 
 const connectionListeners = new Set<ConnectionListener>();
+const inferenceListeners = new Set<InferenceListener>();
 let earningsWaiters: Array<(data: ServerEarnings) => void> = [];
 const payoutWaiters: Array<(data: PayoutAccountReply) => void> = [];
 const inviteWaiters: Array<(data: InviteResult) => void> = [];
@@ -72,14 +100,36 @@ export interface InviteResult {
   error?: string;
 }
 
+function emitInferenceActivity() {
+  const snapshot: InferenceActivity = {
+    connected: connectionState.connected && inferenceOffer !== null,
+    served: inferenceServed,
+    active: inferenceActive,
+    lastError: inferenceLastError,
+  };
+  inferenceListeners.forEach((listener) => listener(snapshot));
+}
+
 function setConnectionState(next: ConnectionState) {
   connectionState = next;
   connectionListeners.forEach((listener) => listener(next));
+  emitInferenceActivity();
 }
 
 export function onConnectionChange(listener: ConnectionListener): () => void {
   connectionListeners.add(listener);
   return () => connectionListeners.delete(listener);
+}
+
+export function onInferenceActivity(listener: InferenceListener): () => void {
+  inferenceListeners.add(listener);
+  listener({
+    connected: connectionState.connected && inferenceOffer !== null,
+    served: inferenceServed,
+    active: inferenceActive,
+    lastError: inferenceLastError,
+  });
+  return () => inferenceListeners.delete(listener);
 }
 
 /** What this machine will accept, derived from the user's sharing settings.
@@ -155,6 +205,47 @@ async function handleOffer(data: { jobId: string; offer: SignedJobOffer }) {
   }
 }
 
+async function handleInferenceOffer(data: { requestId: string; payload: unknown; stream: boolean }) {
+  const requestId = typeof data?.requestId === "string" ? data.requestId : "";
+  if (!requestId) return;
+  inferenceActive += 1;
+  inferenceLastError = null;
+  emitInferenceActivity();
+  try {
+    const result = await invoke<{ response?: unknown; usage?: unknown }>("local_ai_proxy_chat", {
+      requestId,
+      payload: data.payload,
+      stream: Boolean(data.stream),
+    });
+    send("inference_done", {
+      requestId,
+      response: result.response ?? null,
+      usage: result.usage ?? null,
+    });
+    inferenceServed += 1;
+  } catch (error) {
+    const message = String(error).slice(0, 300);
+    inferenceLastError = message;
+    send("inference_error", { requestId, message });
+  } finally {
+    inferenceActive = Math.max(0, inferenceActive - 1);
+    emitInferenceActivity();
+  }
+}
+
+async function ensureInferenceChunkListener() {
+  if (unlistenInferenceChunks) return;
+  unlistenInferenceChunks = await listen<{ requestId: string; chunk: unknown }>(
+    "local-ai-marketplace-chunk",
+    (event) => {
+      const { requestId, chunk } = event.payload;
+      if (requestId && chunk) {
+        send("inference_chunk", { requestId, chunk });
+      }
+    },
+  );
+}
+
 async function reportResult(job: Job) {
   // Output files are read once the job has ended. If that fails, the result
   // still goes to the server, with a note saying so.
@@ -221,13 +312,19 @@ function connect(onHandshake?: { resolve: () => void; reject: (err: Error) => vo
       case "auth_ok": {
         const quarantined = Boolean(message.data?.quarantined);
         setConnectionState({ connected: true, quarantined, fatalError: null });
-        send("provider_register", { hardware, policy: activePolicy() });
-        void reportSandbox();
+        send("provider_register", { hardware, policy: activePolicy() ?? zeroPolicy(), inference: inferenceOffer });
+        if (!inferenceOnly) void reportSandbox();
         finishOk();
         break;
       }
       case "job_offer":
         void handleOffer(message.data);
+        break;
+      case "inference_offer":
+        void handleInferenceOffer(message.data);
+        break;
+      case "inference_cancel":
+        void invoke("local_ai_cancel_chat", { requestId: String(message.data?.requestId ?? "") }).catch(() => undefined);
         break;
       case "provider_earnings": {
         const waiters = earningsWaiters;
@@ -316,6 +413,7 @@ export async function initializeProvider(hw: HardwareSnapshot, resources: Resour
   const problem = sandboxProblem(report);
   if (problem) throw new Error(problem);
 
+  inferenceOnly = false;
   hardware = hw;
   lastSandbox = report;
   acceptingJobs = true;
@@ -355,6 +453,8 @@ export async function initializeProvider(hw: HardwareSnapshot, resources: Resour
 
 export function disconnectProvider() {
   stopped = true;
+  inferenceOnly = false;
+  inferenceOffer = null;
   if (reconnectTimer) clearTimeout(reconnectTimer);
   reconnectTimer = null;
   if (heartbeatTimer) clearInterval(heartbeatTimer);
@@ -363,9 +463,71 @@ export function disconnectProvider() {
   sandboxTimer = null;
   unlistenJobs?.();
   unlistenJobs = null;
+  unlistenInferenceChunks?.();
+  unlistenInferenceChunks = null;
   ws?.close();
   ws = null;
   setConnectionState({ connected: false, quarantined: false, fatalError: null });
+}
+
+/**
+ * Connects (or updates the live provider connection) to advertise a locally
+ * hosted OpenAI-compatible model on the Volcore marketplace. Does not require
+ * the Docker/WSL compute sandbox.
+ */
+export async function connectForInference(hw: HardwareSnapshot, offer: InferenceOffer) {
+  const cfgError = serverConfigError();
+  if (cfgError) throw new Error(cfgError);
+
+  hardware = hw;
+  inferenceOffer = offer;
+  inferenceLastError = null;
+  await ensureInferenceChunkListener();
+
+  if (ws?.readyState === WebSocket.OPEN && connectionState.connected) {
+    send("inference_register", { offer });
+    emitInferenceActivity();
+    return;
+  }
+
+  inferenceOnly = true;
+  const existing = await getCredentials();
+  credentials = existing ?? (await enroll());
+  stopped = false;
+  if (heartbeatTimer) clearInterval(heartbeatTimer);
+  heartbeatTimer = setInterval(() => send("provider_heartbeat", {}), HEARTBEAT_MS);
+
+  try {
+    await connectAndWait();
+  } catch (err) {
+    if (existing && credentials === null) {
+      credentials = await enroll();
+      stopped = false;
+      try {
+        await connectAndWait();
+        return;
+      } catch (retryErr) {
+        disconnectProvider();
+        throw retryErr;
+      }
+    }
+    disconnectProvider();
+    throw err;
+  }
+}
+
+/** Stops advertising a locally hosted model on the marketplace. */
+export function clearInferenceOffer() {
+  inferenceOffer = null;
+  inferenceLastError = null;
+  if (ws?.readyState === WebSocket.OPEN && connectionState.connected) {
+    send("inference_register", { offer: null });
+  }
+  if (inferenceOnly) {
+    disconnectProvider();
+  } else {
+    emitInferenceActivity();
+  }
 }
 
 /** Asks the server for this machine's earnings. Rejects when not connected or when there is no reply. */

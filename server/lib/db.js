@@ -176,6 +176,26 @@ const MIGRATIONS = [
   ALTER TABLE swarm_attempts ADD COLUMN worker TEXT;
   ALTER TABLE swarm_attempts ADD COLUMN agent_name TEXT;
   `,
+  `
+  CREATE TABLE inference_requests (
+    id                    TEXT PRIMARY KEY,
+    renter_id             TEXT NOT NULL,
+    provider_id           TEXT NOT NULL,
+    model                 TEXT NOT NULL,
+    status                TEXT NOT NULL CHECK (status IN ('in_flight', 'completed', 'failed', 'cancelled')),
+    input_rate_per_m      REAL NOT NULL,
+    output_rate_per_m     REAL NOT NULL,
+    reserved_micros       INTEGER NOT NULL,
+    billed_amount_micros  INTEGER,
+    prompt_tokens         INTEGER,
+    completion_tokens     INTEGER,
+    created_at            INTEGER NOT NULL,
+    completed_at          INTEGER,
+    error                 TEXT
+  );
+  CREATE INDEX inference_by_renter ON inference_requests (renter_id, created_at);
+  CREATE INDEX inference_by_status ON inference_requests (status);
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

@@ -238,6 +238,67 @@ class JobRepo {
   purgeFinishedBefore(ts) { return this.purgeOld.run(ts).changes; }
 }
 
+// --- inference requests -----------------------------------------------------
+
+const INFERENCE_COLUMNS = [
+  'id', 'renter_id', 'provider_id', 'model', 'status',
+  'input_rate_per_m', 'output_rate_per_m', 'reserved_micros', 'billed_amount_micros',
+  'prompt_tokens', 'completion_tokens', 'created_at', 'completed_at', 'error',
+];
+
+const inferenceFromRow = (r) => r && ({
+  id: r.id,
+  renterId: r.renter_id,
+  providerId: r.provider_id,
+  model: r.model,
+  status: r.status,
+  inputRatePerMillion: r.input_rate_per_m,
+  outputRatePerMillion: r.output_rate_per_m,
+  reservedMicros: r.reserved_micros,
+  reservedAmount: fromMicros(r.reserved_micros),
+  billedAmount: fromMicros(r.billed_amount_micros),
+  promptTokens: r.prompt_tokens ?? null,
+  completionTokens: r.completion_tokens ?? null,
+  createdAt: r.created_at,
+  completedAt: r.completed_at ?? null,
+  error: r.error ?? null,
+});
+
+const inferenceToRow = (req) => ({
+  id: req.id,
+  renter_id: req.renterId,
+  provider_id: req.providerId,
+  model: req.model,
+  status: req.status,
+  input_rate_per_m: req.inputRatePerMillion,
+  output_rate_per_m: req.outputRatePerMillion,
+  reserved_micros: req.reservedMicros,
+  billed_amount_micros: req.billedMicros === null || req.billedMicros === undefined
+    ? (req.billedAmount === null || req.billedAmount === undefined ? null : toMicros(req.billedAmount))
+    : Math.round(req.billedMicros),
+  prompt_tokens: req.promptTokens ?? null,
+  completion_tokens: req.completionTokens ?? null,
+  created_at: req.createdAt,
+  completed_at: req.completedAt ?? null,
+  error: req.error ?? null,
+});
+
+class InferenceRepo {
+  constructor(db) {
+    this.byId = db.prepare('SELECT * FROM inference_requests WHERE id = ?');
+    this.forRenter = db.prepare('SELECT * FROM inference_requests WHERE renter_id = ? ORDER BY created_at DESC LIMIT ?');
+    this.inFlight = db.prepare("SELECT * FROM inference_requests WHERE status = 'in_flight'");
+    this.purgeOld = db.prepare('DELETE FROM inference_requests WHERE completed_at IS NOT NULL AND completed_at < ?');
+    this.upsert = db.prepare(upsertSql('inference_requests', 'id', INFERENCE_COLUMNS));
+  }
+
+  get(id) { return inferenceFromRow(this.byId.get(String(id))); }
+  put(req) { this.upsert.run(inferenceToRow(req)); return req; }
+  listForRenter(renterId, limit = 100) { return this.forRenter.all(renterId, limit).map(inferenceFromRow); }
+  listInFlight() { return this.inFlight.all().map(inferenceFromRow); }
+  purgeFinishedBefore(ts) { return this.purgeOld.run(ts).changes; }
+}
+
 // --- renter output files ----------------------------------------------------
 
 class OutputRepo {
@@ -445,6 +506,7 @@ export class Store {
     this.linkCodes = new LinkCodeRepo(db);
     this.favorites = new FavoriteRepo(db);
     this.jobs = new JobRepo(db);
+    this.inference = new InferenceRepo(db);
     this.outputs = new OutputRepo(db);
     this.payouts = new PayoutRepo(db);
     this.batches = new BatchRepo(db);
@@ -492,6 +554,37 @@ export class Store {
         }
       }
       this.jobs.put(job);
+      return settled;
+    });
+  }
+
+  /** Escrows an inference request's maximum token cost and records it atomically. */
+  reserveForInference(req) {
+    return this.transaction(() => {
+      const amount = Math.max(0, Math.round(req.reservedMicros));
+      if (this.credits.balanceMicros(req.renterId).available < amount) return false;
+      this.credits.reserve(req.renterId, req.id, amount, req.createdAt);
+      this.inference.put(req);
+      return true;
+    });
+  }
+
+  /**
+   * Settles an inference request exactly once: charges `billedMicros` (capped at
+   * reservation), releases the remainder, records the host's earning in the same
+   * payout ledger, and saves the request.
+   */
+  settleInference(req, billedMicros, { held = false, now = Date.now() } = {}) {
+    return this.transaction(() => {
+      const settled = this.credits.settle(req.id, Math.max(0, Math.round(billedMicros)), now);
+      if (settled) {
+        req.billedMicros = settled.billedMicros;
+        req.billedAmount = fromMicros(settled.billedMicros);
+        if (settled.billedMicros > 0) {
+          this.payouts.add({ jobId: req.id, providerId: req.providerId, amountMicros: settled.billedMicros, held, now });
+        }
+      }
+      this.inference.put(req);
       return settled;
     });
   }

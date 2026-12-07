@@ -13,6 +13,7 @@ use super::{JobManager, SaladManager};
 use models::{Device, LocalFile, Source};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -30,6 +31,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>
 pub enum Mode {
     Volunteer,
     Inference,
+    Marketplace,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -112,6 +114,7 @@ struct Session {
     cancel: Option<oneshot::Sender<()>>,
     child: Option<Child>,
     lease: Option<String>,
+    api_key: Option<String>,
 }
 
 #[derive(Default)]
@@ -120,6 +123,7 @@ pub struct Worker {
     install: Mutex<runtime::InstallStatus>,
     probe_cancel: Arc<AtomicBool>,
     prompt_cache: cache::PromptCacheManager,
+    proxy_cancels: Mutex<HashMap<String, oneshot::Sender<()>>>,
 }
 
 impl Worker {
@@ -161,6 +165,15 @@ impl Worker {
         }
         if let Some(child) = s.child.as_mut() {
             let _ = child.start_kill();
+        }
+        let cancels: Vec<_> = self
+            .proxy_cancels
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .drain()
+            .collect();
+        for (_, tx) in cancels {
+            let _ = tx.send(());
         }
     }
 }
@@ -615,6 +628,94 @@ pub async fn local_ai_chat(
     })
 }
 
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MarketplaceChunkEvent {
+    request_id: String,
+    chunk: serde_json::Value,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProxyChatResponse {
+    pub response: Option<serde_json::Value>,
+    pub usage: Option<serde_json::Value>,
+}
+
+#[tauri::command]
+pub async fn local_ai_proxy_chat(
+    app: AppHandle,
+    state: State<'_, Arc<Worker>>,
+    request_id: String,
+    payload: serde_json::Value,
+    stream: bool,
+) -> std::result::Result<ProxyChatResponse, String> {
+    let (endpoint, api_key) = {
+        let s = state.session.lock().unwrap();
+        if !s.status.active || s.status.mode != Some(Mode::Marketplace) {
+            return Err("Local AI is not running in Marketplace mode.".into());
+        }
+        if !s.status.ready {
+            return Err("The model is still loading.".into());
+        }
+        let ep = s
+            .status
+            .endpoint
+            .clone()
+            .ok_or("Inference endpoint is unavailable.")?;
+        (ep, s.api_key.clone())
+    };
+    let (tx, rx) = oneshot::channel();
+    {
+        state
+            .proxy_cancels
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(request_id.clone(), tx);
+    }
+    let app_for_emit = app.clone();
+    let id_for_emit = request_id.clone();
+    let outcome = worker::proxy_chat_completion(
+        &endpoint,
+        api_key.as_deref(),
+        payload,
+        stream,
+        rx,
+        move |chunk| {
+            let _ = app_for_emit.emit(
+                "local-ai-marketplace-chunk",
+                MarketplaceChunkEvent {
+                    request_id: id_for_emit.clone(),
+                    chunk,
+                },
+            );
+        },
+    )
+    .await;
+    state
+        .proxy_cancels
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .remove(&request_id);
+    let result = outcome.map_err(|e| e.to_string())?;
+    Ok(ProxyChatResponse {
+        response: result.response,
+        usage: result.usage,
+    })
+}
+
+#[tauri::command]
+pub fn local_ai_cancel_chat(state: State<'_, Arc<Worker>>, request_id: String) {
+    if let Some(tx) = state
+        .proxy_cancels
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .remove(&request_id)
+    {
+        let _ = tx.send(());
+    }
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub fn local_ai_start(
@@ -631,7 +732,7 @@ pub fn local_ai_start(
 ) -> std::result::Result<(), String> {
     let mode = mode.unwrap_or(Mode::Volunteer);
     if mode == Mode::Volunteer && profile.is_some() {
-        return Err("Custom inference placement profiles are only allowed in Personal inference mode.".into());
+        return Err("Custom inference placement profiles are only allowed in inference or marketplace mode.".into());
     }
     let swarm = match mode {
         Mode::Volunteer => {
@@ -639,12 +740,12 @@ pub fn local_ai_start(
             let origin = worker::origin(site).map_err(|e| e.to_string())?;
             Some(Swarm::new(origin).map_err(|e| e.to_string())?)
         }
-        Mode::Inference => None,
+        Mode::Inference | Mode::Marketplace => None,
     };
     source.validate().map_err(|e| e.to_string())?;
     let root = data_root(&app)?;
     let dir = cache(&app)?;
-    let inference_profile = if mode == Mode::Inference {
+    let inference_profile = if matches!(mode, Mode::Inference | Mode::Marketplace) {
         match profile {
             Some(p) => profile::save(&root, &p)?,
             None => profile::load(&root),
@@ -664,6 +765,11 @@ pub fn local_ai_start(
     let program = runtime::resolve(&app)
         .ok_or("Install the llama.cpp runtime in Local AI before starting.")?
         .program;
+    let session_api_key = if mode == Mode::Marketplace {
+        Some(uuid::Uuid::new_v4().simple().to_string())
+    } else {
+        None
+    };
     let state = state.inner().clone();
     let (cancel, stopped) = oneshot::channel();
     {
@@ -677,11 +783,13 @@ pub fn local_ai_start(
             return Err("Another workload is using this host.".into());
         }
         s.cancel = Some(cancel);
+        s.api_key = session_api_key.clone();
         s.status = Status {
             active: true,
             message: match mode {
                 Mode::Volunteer => "Checking the active task…".into(),
                 Mode::Inference => "Starting local inference…".into(),
+                Mode::Marketplace => "Starting marketplace model server…".into(),
             },
             mode: Some(mode),
             ready: false,
@@ -705,12 +813,20 @@ pub fn local_ai_start(
                 tokio::select! {
                     biased;
                     _ = stopped => Ok("Local AI stopped.".to_string()),
-                    result = worker::run_inference(&state, &program, &dir, source, inference_profile, port) => result,
+                    result = worker::run_inference(&state, &program, &dir, source, inference_profile, Some(port.unwrap_or(11435)), None) => result,
+                }
+            }
+            Mode::Marketplace => {
+                tokio::select! {
+                    biased;
+                    _ = stopped => Ok("Marketplace model server stopped.".to_string()),
+                    result = worker::run_inference(&state, &program, &dir, source, inference_profile, None, session_api_key) => result,
                 }
             }
         };
         let (lease, child) = {
             let mut s = state.session.lock().unwrap();
+            s.api_key = None;
             (s.lease.take(), s.child.take())
         };
         if let Some(mut child) = child {

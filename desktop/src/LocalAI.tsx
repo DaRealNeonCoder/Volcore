@@ -4,6 +4,13 @@ import { listen } from "@tauri-apps/api/event";
 import { ArrowLeftRight, Check, Copy, Play, RefreshCw, Send, Square, Trash2 } from "lucide-react";
 import catalog from "./local-ai-models.json";
 import { volcoreSiteUrl } from "./services/config";
+import { detectHardware } from "./services/hardware";
+import {
+  clearInferenceOffer,
+  connectForInference,
+  onInferenceActivity,
+  type InferenceActivity,
+} from "./services/providerClient";
 import {
   defaultInferenceProfile,
   formatBytes,
@@ -56,7 +63,7 @@ type Inventory = {
   capabilities?: RuntimeCapabilities | null;
   resources?: HostResources;
 };
-type Mode = "volunteer" | "inference";
+type Mode = "volunteer" | "inference" | "marketplace";
 type Status = {
   active: boolean;
   message: string;
@@ -74,7 +81,11 @@ type ChatMessage = { id: string; role: "user" | "assistant"; content: string; to
 type ChatResponse = { content: string; finishReason?: string | null; promptTokens?: number | null; completionTokens?: number | null };
 type ChatDeltaEvent = { requestId: string; delta: string };
 
-const modes: Record<Mode, string> = { volunteer: "Volunteer for swarm", inference: "Personal inference" };
+const modes: Record<Mode, string> = {
+  volunteer: "Volunteer for swarm",
+  inference: "Personal inference",
+  marketplace: "Offer on marketplace",
+};
 const tabs: Record<Tab, string> = { standard: "Standard", hub: "Hugging Face", local: "Local file" };
 const runtimeOrigins: Record<RuntimeOrigin, string> = {
   bundled: "bundled",
@@ -139,9 +150,16 @@ export function LocalAI({
   const [probingSsd, setProbingSsd] = useState(false);
   const [driveHealth, setDriveHealth] = useState<DriveHealth | null>(null);
   const [cacheStatus, setCacheStatus] = useState<CacheStatus | null>(null);
+  const [inputRateText, setInputRateText] = useState("0.15");
+  const [outputRateText, setOutputRateText] = useState("0.60");
+  const [marketModelIdText, setMarketModelIdText] = useState("");
+  const [marketActivity, setMarketActivity] = useState<InferenceActivity>({ connected: false, served: 0, active: 0, lastError: null });
+  const [marketError, setMarketError] = useState("");
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const activeRequestIdRef = useRef<string | null>(null);
   const handledShortcutSeqRef = useRef<number>(0);
+
+  useEffect(() => onInferenceActivity(setMarketActivity), []);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -237,7 +255,19 @@ export function LocalAI({
   const locked = busy || checking || status.active || installingRuntime;
   const parsedPort = Number.parseInt(portText.trim(), 10);
   const validPort = Number.isInteger(parsedPort) && parsedPort >= 1024 && parsedPort <= 65535;
-  const needsAck = mode === "inference"
+  const parsedInputRate = Number.parseFloat(inputRateText.trim());
+  const parsedOutputRate = Number.parseFloat(outputRateText.trim());
+  const validRates = Number.isFinite(parsedInputRate) && parsedInputRate >= 0.01 && parsedInputRate <= 50
+    && Number.isFinite(parsedOutputRate) && parsedOutputRate >= 0.01 && parsedOutputRate <= 50;
+  const usesProfile = mode === "inference" || mode === "marketplace";
+  const defaultMarketModelId = tab === "standard"
+    ? model.name
+    : tab === "hub" && lookup
+      ? lookup.repo
+      : (local?.name.replace(/\.gguf$/i, "") ?? "local-model");
+  const effectiveMarketModelId = (marketModelIdText.trim() || defaultMarketModelId).replace(/[^A-Za-z0-9._:/-]/g, "-").slice(0, 128);
+  const effectiveQuant = tab === "standard" ? variant.quant : null;
+  const needsAck = usesProfile
     && Boolean(plan?.acknowledgementKey && plan?.acknowledgementPrompt)
     && profile.ssd.readProbeAcknowledgedKey !== plan?.acknowledgementKey;
   const blocked = !isTauri() ? undefined
@@ -247,9 +277,10 @@ export function LocalAI({
     : mode === "volunteer" && !device ? "No GPU is available. Install or reinstall a GPU build of llama.cpp, then refresh."
     : sharing ? "Pause marketplace sharing first. Local AI and sharing take turns on the GPU."
     : mode === "inference" && !validPort ? "Choose a port between 1024 and 65535."
+    : mode === "marketplace" && !validRates ? "Set input and output rates between $0.01 and $50.00 per 1M tokens."
     : !source ? undefined
     : mode === "volunteer" && device && !fits(bytes, device.freeMib) ? "This model needs more free GPU memory than this device has. Choose a smaller model or quantization."
-    : mode === "inference" && plan && !plan.feasible ? plan.blockers[0]
+    : usesProfile && plan && !plan.feasible ? plan.blockers[0]
     : needsAck ? "Confirm the SSD read-traffic acknowledgement below before starting."
     : undefined;
   const modelCard = tab === "standard" ? `https://huggingface.co/${model.repo}/tree/${model.revision}`
@@ -259,7 +290,7 @@ export function LocalAI({
   const normalizedRepo = normalizeRepoInput(repoText);
 
   useEffect(() => {
-    if (!isTauri() || !source || mode !== "inference") {
+    if (!isTauri() || !source || !usesProfile) {
       setPlan(null);
       return;
     }
@@ -268,7 +299,49 @@ export function LocalAI({
       .then(p => { if (!cancelled) setPlan(p); })
       .catch(() => { if (!cancelled) setPlan(null); });
     return () => { cancelled = true; };
-  }, [mode, source, profile, inventory, revision]);
+  }, [usesProfile, source, profile, inventory, revision]);
+
+  // Publish or clear the marketplace model offer whenever Marketplace mode becomes ready or stops.
+  useEffect(() => {
+    if (!isTauri()) return;
+    if (status.active && status.mode === "marketplace" && status.ready) {
+      let cancelled = false;
+      setMarketError("");
+      void detectHardware()
+        .then((hw) => {
+          if (cancelled) return;
+          const ctx = status.effectivePlan?.effectiveCtxSize ?? profile.ctxSize ?? 4096;
+          return connectForInference(hw, {
+            modelId: effectiveMarketModelId,
+            displayName: defaultMarketModelId,
+            quant: effectiveQuant,
+            contextLength: ctx,
+            maxOutputTokens: Math.min(4096, Math.max(512, Math.floor(ctx / 2))),
+            maxConcurrent: 1,
+            inputPerMillion: parsedInputRate,
+            outputPerMillion: parsedOutputRate,
+          });
+        })
+        .catch((err) => {
+          if (!cancelled) setMarketError(err instanceof Error ? err.message : String(err));
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+    clearInferenceOffer();
+  }, [
+    status.active,
+    status.mode,
+    status.ready,
+    status.effectivePlan?.effectiveCtxSize,
+    profile.ctxSize,
+    effectiveMarketModelId,
+    defaultMarketModelId,
+    effectiveQuant,
+    parsedInputRate,
+    parsedOutputRate,
+  ]);
 
   function updateProfile(updater: (prev: InferenceProfile) => InferenceProfile) {
     setProfile(prev => {
@@ -360,7 +433,7 @@ export function LocalAI({
       source,
       mode: targetMode,
       port: targetMode === "inference" ? parsedPort : null,
-      profile: targetMode === "inference" ? profile : null,
+      profile: targetMode === "inference" || targetMode === "marketplace" ? profile : null,
     });
     onManualChange();
     setStatus(await invoke<Status>("local_ai_status"));
@@ -555,13 +628,13 @@ export function LocalAI({
           <div className="local-ai-fields">
             <label>GPU
               <select
-                disabled={locked || !devices.length || (mode === "inference" && profile.placement === "cpuOnly")}
-                value={mode === "inference" ? (profile.deviceId ?? device?.id ?? "") : (device?.id ?? "")}
+                disabled={locked || !devices.length || (usesProfile && profile.placement === "cpuOnly")}
+                value={usesProfile ? (profile.deviceId ?? device?.id ?? "") : (device?.id ?? "")}
                 onChange={e => {
                   const nextDev = e.target.value;
                   setDevice(nextDev);
                   setModel("");
-                  if (mode === "inference") {
+                  if (usesProfile) {
                     updateProfile(p => ({ ...p, deviceId: nextDev || null }));
                   }
                 }}
@@ -584,7 +657,7 @@ export function LocalAI({
                 </label>
               </>
             )}
-            {mode === "inference" && (
+            {usesProfile && (
               <>
                 <label>Placement
                   <select
@@ -608,9 +681,46 @@ export function LocalAI({
                     ))}
                   </select>
                 </label>
-                <label>Local API port
-                  <input type="number" min={1024} max={65535} value={portText} disabled={locked} onChange={e => setPortText(e.target.value)} />
-                </label>
+                {mode === "inference" && (
+                  <label>Local API port
+                    <input type="number" min={1024} max={65535} value={portText} disabled={locked} onChange={e => setPortText(e.target.value)} />
+                  </label>
+                )}
+                {mode === "marketplace" && (
+                  <>
+                    <label>API model ID
+                      <input
+                        type="text"
+                        value={marketModelIdText}
+                        placeholder={defaultMarketModelId}
+                        disabled={locked}
+                        onChange={e => setMarketModelIdText(e.target.value)}
+                      />
+                    </label>
+                    <label>Input ($ / 1M tok)
+                      <input
+                        type="number"
+                        min={0.01}
+                        max={50}
+                        step={0.01}
+                        value={inputRateText}
+                        disabled={locked}
+                        onChange={e => setInputRateText(e.target.value)}
+                      />
+                    </label>
+                    <label>Output ($ / 1M tok)
+                      <input
+                        type="number"
+                        min={0.01}
+                        max={50}
+                        step={0.01}
+                        value={outputRateText}
+                        disabled={locked}
+                        onChange={e => setOutputRateText(e.target.value)}
+                      />
+                    </label>
+                  </>
+                )}
               </>
             )}
           </div>
@@ -702,13 +812,13 @@ export function LocalAI({
             </div>
           )}
 
-          {mode === "inference" && plan && plan.warnings.length > 0 && !status.active && (
+          {usesProfile && plan && plan.warnings.length > 0 && !status.active && (
             <div className="local-ai-info">
               {plan.warnings.map(w => <p key={w.code}>{w.message}</p>)}
             </div>
           )}
 
-          {mode === "inference" && plan?.acknowledgementPrompt && plan.acknowledgementKey && !status.active && (
+          {usesProfile && plan?.acknowledgementPrompt && plan.acknowledgementKey && !status.active && (
             <div className="local-ai-warning">
               <p>{plan.acknowledgementPrompt}</p>
               <label className="local-ai-checkbox">
@@ -726,11 +836,11 @@ export function LocalAI({
             </div>
           )}
 
-          {mode === "inference" && plan && plan.alternatives.length > 0 && !plan.feasible && !status.active && (
+          {usesProfile && plan && plan.alternatives.length > 0 && !plan.feasible && !status.active && (
             <p className="local-ai-hint">Suggestions: {plan.alternatives.join(" · ")}</p>
           )}
 
-          {mode === "inference" && (
+          {usesProfile && (
             <details className="local-ai-advanced">
               <summary>Advanced placement, KV cache, SSD weights &amp; prompt cache</summary>
               <div className="local-ai-fields">
@@ -981,7 +1091,9 @@ export function LocalAI({
                   <Play size={14} />
                   {mode === "volunteer"
                     ? (installed || tab === "local" ? "Volunteer for swarm" : "Download & volunteer")
-                    : (installed || tab === "local" ? "Start personal inference" : "Download & start")}
+                    : mode === "marketplace"
+                      ? (installed || tab === "local" ? "Offer on marketplace" : "Download & offer")
+                      : (installed || tab === "local" ? "Start personal inference" : "Download & start")}
                 </button>
               )}
               <button className="outline-button" disabled={locked || !isTauri()} onClick={() => reload(n => n + 1)} title="Refresh GPU and cached models">
@@ -1001,10 +1113,54 @@ export function LocalAI({
 
             <span role="status" className="local-ai-status">
               <span className={`local-ai-status-dot ${status.active ? (status.ready ? "ready" : "live") : ""}`} />
-              {status.message || (mode === "volunteer" ? `Target: ${siteHost}` : `Endpoint: 127.0.0.1:${validPort ? parsedPort : 11435}/v1`)}
+              {status.message || (mode === "volunteer"
+                ? `Target: ${siteHost}`
+                : mode === "marketplace"
+                  ? `Marketplace: ${effectiveMarketModelId} ($${parsedInputRate.toFixed(2)} / $${parsedOutputRate.toFixed(2)} per 1M)`
+                  : `Endpoint: 127.0.0.1:${validPort ? parsedPort : 11435}/v1`)}
             </span>
           </div>
         </div>
+
+        {status.active && status.mode === "marketplace" && (
+          <div className="local-ai-card">
+            <div className="local-ai-chat-header">
+              <div>
+                <h2>Marketplace Model Hosting</h2>
+                <div className="local-ai-chat-meta">
+                  <span>Model <code>{effectiveMarketModelId}</code></span>
+                  <span>·</span>
+                  <span><code>{site}/v1</code></span>
+                  <span>·</span>
+                  <span>${parsedInputRate.toFixed(2)} in / ${parsedOutputRate.toFixed(2)} out per 1M tok</span>
+                  <span>·</span>
+                  <span>{marketActivity.connected ? "Listed live" : "Connecting…"}</span>
+                  <span>·</span>
+                  <span>{marketActivity.served} served{marketActivity.active > 0 ? ` (${marketActivity.active} active)` : ""}</span>
+                </div>
+              </div>
+              <div className="local-ai-actions">
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(`${site}/v1`);
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 1500);
+                  }}
+                >
+                  {copied ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Copy /v1 URL</>}
+                </button>
+              </div>
+            </div>
+            {(marketError || marketActivity.lastError) && (
+              <p role="alert" className="local-ai-error">{marketError || marketActivity.lastError}</p>
+            )}
+            <p className="local-ai-hint">
+              Renters can plug <code>{site}/v1</code> and their Volcore API key into Hermes, OpenAI SDK, LiteLLM, or OpenCode to call <code>{effectiveMarketModelId}</code>. Earnings accrue per token into your host payout ledger.
+            </p>
+          </div>
+        )}
 
         {status.active && status.mode === "inference" && (
           <div className="local-ai-card local-ai-chat">

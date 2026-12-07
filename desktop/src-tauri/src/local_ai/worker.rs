@@ -485,6 +485,7 @@ pub async fn run_inference(
     source: Source,
     profile: InferenceProfile,
     port: Option<u16>,
+    api_key: Option<String>,
 ) -> Result<String> {
     let model_dir = profile.effective_model_dir(default_dir);
     let resolved = models::resolve(&source, false, |s| worker.message(&s)).await?;
@@ -615,8 +616,8 @@ pub async fn run_inference(
         program,
         &file,
         &plan.launch_args,
-        Some(port.unwrap_or(11435)),
-        None,
+        port,
+        api_key.clone(),
     )
     .await
     {
@@ -653,8 +654,8 @@ pub async fn run_inference(
                             program,
                             &file,
                             &plan.launch_args,
-                            Some(port.unwrap_or(11435)),
-                            None,
+                            port,
+                            api_key.clone(),
                         )
                         .await?
                     } else {
@@ -799,6 +800,113 @@ where
         finish_reason,
         prompt_tokens,
         completion_tokens,
+    })
+}
+
+pub struct ProxyChatResult {
+    pub response: Option<Value>,
+    pub usage: Option<Value>,
+}
+
+/// Proxies an OpenAI-compatible `/v1/chat/completions` payload to the local
+/// `llama-server` instance. Supports both streaming (SSE) and non-streaming
+/// responses, as well as cancellation when the marketplace renter disconnects.
+pub async fn proxy_chat_completion<F>(
+    endpoint: &str,
+    api_key: Option<&str>,
+    mut payload: Value,
+    stream: bool,
+    mut cancel_rx: tokio::sync::oneshot::Receiver<()>,
+    mut on_chunk: F,
+) -> Result<ProxyChatResult>
+where
+    F: FnMut(Value),
+{
+    if let Some(obj) = payload.as_object_mut() {
+        obj.insert("model".into(), json!("volcore"));
+        obj.insert("stream".into(), json!(stream));
+        if stream {
+            obj.insert("stream_options".into(), json!({ "include_usage": true }));
+        }
+    }
+
+    let http = Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(15))
+        .build()?;
+
+    let mut req = http
+        .post(format!("{}/chat/completions", endpoint.trim_end_matches('/')))
+        .json(&payload);
+    if let Some(key) = api_key {
+        req = req.bearer_auth(key);
+    }
+
+    let send_fut = timeout(Duration::from_secs(120), req.send());
+    let mut res = tokio::select! {
+        biased;
+        _ = &mut cancel_rx => return Err("Inference request cancelled.".into()),
+        r = send_fut => r.map_err(|_| "Timed out waiting for local llama.cpp to accept the request.")??,
+    };
+
+    if !res.status().is_success() {
+        let status = res.status();
+        let detail = res.text().await.unwrap_or_default();
+        return Err(format!("Local llama.cpp returned HTTP {status}: {detail}").into());
+    }
+
+    if !stream {
+        let body_fut = timeout(Duration::from_secs(300), res.json::<Value>());
+        let json_body = tokio::select! {
+            biased;
+            _ = &mut cancel_rx => return Err("Inference request cancelled.".into()),
+            r = body_fut => r.map_err(|_| "Timed out waiting for local llama.cpp response.")??,
+        };
+        let usage = json_body.get("usage").cloned();
+        return Ok(ProxyChatResult {
+            response: Some(json_body),
+            usage,
+        });
+    }
+
+    let mut buffer = String::new();
+    let mut usage: Option<Value> = None;
+
+    loop {
+        let chunk_fut = timeout(Duration::from_secs(300), res.chunk());
+        let chunk_opt = tokio::select! {
+            biased;
+            _ = &mut cancel_rx => return Err("Inference request cancelled.".into()),
+            r = chunk_fut => r.map_err(|_| "Timed out waiting for tokens from local llama.cpp.")??,
+        };
+        let Some(chunk) = chunk_opt else {
+            break;
+        };
+        buffer.push_str(&String::from_utf8_lossy(&chunk));
+        while let Some(pos) = buffer.find('\n') {
+            let line = buffer[..pos].trim().to_string();
+            buffer.drain(..=pos);
+            let Some(data) = line.strip_prefix("data:") else {
+                continue;
+            };
+            let data = data.trim();
+            if data.is_empty() || data == "[DONE]" {
+                continue;
+            }
+            let Ok(chunk_json) = serde_json::from_str::<Value>(data) else {
+                continue;
+            };
+            if let Some(u) = chunk_json.get("usage").filter(|v| v.is_object()) {
+                usage = Some(u.clone());
+            }
+            on_chunk(chunk_json);
+        }
+    }
+
+    Ok(ProxyChatResult {
+        response: None,
+        usage,
     })
 }
 
