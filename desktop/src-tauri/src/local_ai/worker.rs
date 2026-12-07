@@ -1,6 +1,9 @@
 use super::{
+    capabilities, gguf,
     models::{self, Device, Model, Source, Variant},
-    Result, Worker,
+    planner,
+    profile::{InferenceProfile, PlacementMode},
+    resources, MeasuredAllocation, Result, Worker,
 };
 use reqwest::{Client, Url};
 use serde::Deserialize;
@@ -127,6 +130,31 @@ impl Runtime {
         requested_port: Option<u16>,
         key: Option<String>,
     ) -> Result<Self> {
+        let extra_args = vec![
+            "--device".to_string(),
+            device.id.clone(),
+            "--split-mode".to_string(),
+            "none".to_string(),
+            "--n-gpu-layers".to_string(),
+            "999".to_string(),
+            "--fit".to_string(),
+            "off".to_string(),
+            "--ctx-size".to_string(),
+            CTX.to_string(),
+            "--parallel".to_string(),
+            "1".to_string(),
+        ];
+        Self::start_with_args(worker, program, weights, &extra_args, requested_port, key).await
+    }
+
+    async fn start_with_args(
+        worker: &Worker,
+        program: &Path,
+        weights: &Path,
+        extra_args: &[String],
+        requested_port: Option<u16>,
+        key: Option<String>,
+    ) -> Result<Self> {
         let port = match requested_port.filter(|&p| p > 0) {
             Some(p) => {
                 TcpListener::bind(("127.0.0.1", p))
@@ -136,28 +164,19 @@ impl Runtime {
             None => TcpListener::bind(("127.0.0.1", 0))?.local_addr()?.port(),
         };
         let mut cmd = command(program);
-        cmd.arg("-m").arg(weights).args([
-            "--host",
-            "127.0.0.1",
-            "--port",
-            &port.to_string(),
-            "--alias",
-            "volcore",
-            "--device",
-            &device.id,
-            "--split-mode",
-            "none",
-            "--n-gpu-layers",
-            "999",
-            "--fit",
-            "off",
-            "--ctx-size",
-            &CTX.to_string(),
-            "--parallel",
-            "1",
-            "--offline",
-            "--no-ui",
-        ]);
+        cmd.arg("-m")
+            .arg(weights)
+            .args([
+                "--host",
+                "127.0.0.1",
+                "--port",
+                &port.to_string(),
+                "--alias",
+                "volcore",
+                "--offline",
+                "--no-ui",
+            ])
+            .args(extra_args);
         if let Some(ref k) = key {
             cmd.args(["--api-key", k]);
         }
@@ -166,20 +185,33 @@ impl Runtime {
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()?;
+        let child_pid = child.id();
         let stderr_tail = Arc::new(Mutex::new(String::new()));
+        let measured = Arc::new(Mutex::new(MeasuredAllocation::default()));
         if let Some(mut stderr) = child.stderr.take() {
             let tail = Arc::clone(&stderr_tail);
+            let meas = Arc::clone(&measured);
             tokio::spawn(async move {
                 let mut buf = [0u8; 2048];
+                let mut line_buf = String::new();
                 while let Ok(n) = stderr.read(&mut buf).await {
                     if n == 0 {
                         break;
                     }
                     let chunk = String::from_utf8_lossy(&buf[..n]);
+                    line_buf.push_str(&chunk);
+                    while let Some(pos) = line_buf.find('\n') {
+                        let line = line_buf[..pos].trim().to_string();
+                        line_buf.drain(..=pos);
+                        if !line.is_empty() {
+                            let mut m = meas.lock().unwrap_or_else(|p| p.into_inner());
+                            m.ingest_log_line(&line);
+                        }
+                    }
                     let mut guard = tail.lock().unwrap_or_else(|p| p.into_inner());
                     guard.push_str(&chunk);
-                    if guard.len() > 2048 {
-                        let keep_from = guard.len() - 2048;
+                    if guard.len() > 8192 {
+                        let keep_from = guard.len() - 8192;
                         let start = guard
                             .char_indices()
                             .find(|&(i, _)| i >= keep_from)
@@ -200,7 +232,7 @@ impl Runtime {
             base: format!("http://127.0.0.1:{port}"),
             key,
         };
-        for _ in 0..180 {
+        for _ in 0..240 {
             if worker.child_exited()? {
                 let tail = stderr_tail
                     .lock()
@@ -211,7 +243,7 @@ impl Runtime {
                     .map(|l| l.trim().to_string());
                 return Err(match tail {
                     Some(msg) => format!("llama-server exited while loading: {msg}").into(),
-                    None => "llama-server exited while loading. Check free VRAM, the GPU driver and llama.cpp version.".into(),
+                    None => "llama-server exited while loading. Check free VRAM/RAM, the GPU driver and llama.cpp version.".into(),
                 });
             }
             // /v1/models requires our key in volunteer mode, unlike the public health route.
@@ -224,6 +256,14 @@ impl Runtime {
             }
             if let Ok(res) = req.send().await {
                 if res.status().is_success() {
+                    let mut m = measured.lock().unwrap_or_else(|p| p.into_inner()).clone();
+                    if let Some(pid) = child_pid {
+                        if let Some((ws, virt)) = resources::child_memory_bytes(pid) {
+                            m.child_working_set_mib = Some(ws >> 20);
+                            m.child_virtual_mib = Some(virt >> 20);
+                        }
+                    }
+                    worker.set_measured_allocation(Some(m));
                     return Ok(runtime);
                 }
             }
@@ -441,25 +481,205 @@ async fn prepare_model(
 pub async fn run_inference(
     worker: &Worker,
     program: &Path,
-    dir: &Path,
+    default_dir: &Path,
     source: Source,
-    device_id: &str,
+    profile: InferenceProfile,
     port: Option<u16>,
 ) -> Result<String> {
-    let prep = prepare_model(worker, program, dir, &source, device_id, false).await?;
-    worker.message("Loading weights onto the GPU…");
-    let runtime = Runtime::start(
+    let model_dir = profile.effective_model_dir(default_dir);
+    let resolved = models::resolve(&source, false, |s| worker.message(&s)).await?;
+    let (model, variant) = (resolved.model, resolved.variant);
+
+    let file = match resolved.local {
+        Some(path) => path,
+        None => {
+            let dest = model_dir.join(&variant.file);
+            let already_exists = tokio::fs::try_exists(&dest).await.unwrap_or(false);
+            if !already_exists {
+                let partial_bytes = tokio::fs::metadata(dest.with_extension("gguf.part"))
+                    .await
+                    .map(|m| m.len())
+                    .unwrap_or(0);
+                let vol = resources::volume_info(&model_dir);
+                let floor = profile
+                    .ssd
+                    .volume_floor_mib
+                    .map(|m| m * 1024 * 1024)
+                    .unwrap_or(vol.recommended_floor_bytes);
+                let needed = variant.bytes.saturating_sub(partial_bytes);
+                if vol.total_bytes > 0
+                    && (vol.free_bytes_available < needed
+                        || vol.free_bytes_available.saturating_sub(needed) < floor)
+                {
+                    return Err(format!(
+                        "Insufficient disk space on {} to download {}. Free space: {:.1} GiB.",
+                        vol.mount_point,
+                        variant.file,
+                        vol.free_bytes_available as f64 / (1024.0 * 1024.0 * 1024.0)
+                    )
+                    .into());
+                }
+            }
+            let _lock = models::cache_lock(&model_dir)?;
+            worker.message("Preparing model download…");
+            models::prepare(&model_dir, &model, &variant, |s| worker.message(&s)).await?
+        }
+    };
+
+    worker.message("Inspecting model & host budgets…");
+    let summary = gguf::parse_file(&file)
+        .unwrap_or_else(|_| gguf::GgufSummary::fallback_from_bytes(variant.bytes));
+    let caps = capabilities::probe(program).await;
+    let devs = devices(program).await.unwrap_or_default();
+    let res = resources::snapshot(&model_dir, None);
+
+    // Run `llama-fit-params` when available for Auto / unpinned GPU-layer plans so
+    // the planner validates llama.cpp's actual device/host estimates before launch.
+    let fit_probe = if profile.placement != PlacementMode::CpuOnly
+        && profile.gpu_layers.is_none()
+    {
+        if let Some(ref fit_bin) = caps.fit_params_bin {
+            let probe_dev = profile
+                .device_id
+                .as_deref()
+                .filter(|id| !id.is_empty())
+                .or_else(|| {
+                    devs.iter()
+                        .filter(|d| !resources::is_shared_memory_gpu(&d.name))
+                        .max_by_key(|d| d.free_mib)
+                        .or_else(|| devs.iter().max_by_key(|d| d.free_mib))
+                        .map(|d| d.id.as_str())
+                });
+            if let Some(dev_id) = probe_dev {
+                worker.message("Probing GPU/host fit with llama-fit-params…");
+                capabilities::run_fit_params(
+                    Path::new(fit_bin),
+                    &file,
+                    Some(dev_id),
+                    profile.ctx_size,
+                    profile.gpu_reserve_mib,
+                )
+                .await
+            } else {
+                None
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    let mut plan = planner::build_plan(planner::PlanInput {
+        summary: &summary,
+        profile: &profile,
+        devices: &devs,
+        capabilities: &caps,
+        resources: &res,
+        fit_probe: fit_probe.as_ref(),
+        is_downloaded: true,
+        partial_bytes: 0,
+    });
+
+    if !plan.feasible {
+        return Err(plan.blockers.join(" ").into());
+    }
+    if let Some(ref ack_key) = plan.acknowledgement_key {
+        if profile.ssd.read_probe_acknowledged_key.as_deref() != Some(ack_key.as_str()) {
+            return Err(
+                "Confirm the SSD read-traffic acknowledgement before starting oversize SSD weights."
+                    .into(),
+            );
+        }
+    }
+    worker.set_effective_plan(Some(plan.clone()));
+
+    let load_label = match plan.effective_placement {
+        PlacementMode::CpuOnly => "Loading model into system RAM (CPU-only)…".to_string(),
+        PlacementMode::SsdWeights => "Mapping SSD-backed weights…".to_string(),
+        PlacementMode::GpuRam | PlacementMode::Auto => {
+            if plan.effective_gpu_layers as u32 >= plan.total_layers {
+                "Loading weights onto the GPU…".to_string()
+            } else {
+                format!(
+                    "Loading {}/{} layers onto GPU + RAM…",
+                    plan.effective_gpu_layers, plan.total_layers
+                )
+            }
+        }
+    };
+    worker.message(&load_label);
+
+    let runtime = match Runtime::start_with_args(
         worker,
         program,
-        &prep.file,
-        &prep.device,
+        &file,
+        &plan.launch_args,
         Some(port.unwrap_or(11435)),
         None,
     )
-    .await?;
+    .await
+    {
+        Ok(rt) => rt,
+        Err(first_err) => {
+            let err_text = first_err.to_string();
+            if planner::looks_like_allocation_failure(&err_text) {
+                if let Some((fb_profile, reason)) =
+                    planner::build_oom_fallback_profile(&profile, &plan)
+                {
+                    let fresh_devs = devices(program).await.unwrap_or_else(|_| devs.clone());
+                    let fresh_res = resources::snapshot(&model_dir, None);
+                    let mut fb_plan = planner::build_plan(planner::PlanInput {
+                        summary: &summary,
+                        profile: &fb_profile,
+                        devices: &fresh_devs,
+                        capabilities: &caps,
+                        resources: &fresh_res,
+                        fit_probe: None,
+                        is_downloaded: true,
+                        partial_bytes: 0,
+                    });
+                    if fb_plan.feasible {
+                        fb_plan.warnings.push(planner::PlanWarning {
+                            severity: "warning".into(),
+                            code: "oom_fallback_applied".into(),
+                            message: format!("Initial launch failed ({err_text}); Auto fallback {reason}."),
+                        });
+                        worker.set_effective_plan(Some(fb_plan.clone()));
+                        worker.message(&format!("Retrying with bounded fallback ({reason})…"));
+                        plan = fb_plan;
+                        Runtime::start_with_args(
+                            worker,
+                            program,
+                            &file,
+                            &plan.launch_args,
+                            Some(port.unwrap_or(11435)),
+                            None,
+                        )
+                        .await?
+                    } else {
+                        return Err(format!(
+                            "Startup failed ({err_text}). Bounded fallback could not fit host RAM: {}",
+                            fb_plan.blockers.join(" ")
+                        )
+                        .into());
+                    }
+                } else {
+                    return Err(first_err);
+                }
+            } else {
+                return Err(first_err);
+            }
+        }
+    };
     let endpoint = format!("{}/v1", runtime.base);
     worker.set_ready(Some(endpoint.clone()));
-    worker.message(&format!("Ready for inference · {endpoint}"));
+    let mode_tag = match plan.effective_placement {
+        PlacementMode::CpuOnly => "CPU-only".to_string(),
+        PlacementMode::SsdWeights => "SSD weights".to_string(),
+        _ => format!("{}/{} GPU layers", plan.effective_gpu_layers, plan.total_layers),
+    };
+    worker.message(&format!("Ready ({mode_tag}) · {endpoint}"));
     loop {
         if worker.child_exited()? {
             return Err("The local llama.cpp process exited.".into());
@@ -485,23 +705,27 @@ pub async fn chat_stream<F>(
 where
     F: FnMut(&str),
 {
+    // Use connect timeout + per-chunk no-progress timeout so slow CPU/SSD prefill/decode isn't killed mid-stream.
     let http = Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(300))
+        .connect_timeout(Duration::from_secs(15))
         .build()?;
-    let mut res = http
-        .post(format!("{}/chat/completions", endpoint.trim_end_matches('/')))
-        .json(&json!({
-            "model": "volcore",
-            "messages": messages,
-            "temperature": temperature,
-            "max_tokens": max_tokens,
-            "stream": true,
-            "stream_options": { "include_usage": true },
-        }))
-        .send()
-        .await?;
+    let mut res = timeout(
+        Duration::from_secs(120),
+        http.post(format!("{}/chat/completions", endpoint.trim_end_matches('/')))
+            .json(&json!({
+                "model": "volcore",
+                "messages": messages,
+                "temperature": temperature,
+                "max_tokens": max_tokens,
+                "stream": true,
+                "stream_options": { "include_usage": true },
+            }))
+            .send(),
+    )
+    .await
+    .map_err(|_| "Timed out waiting for local llama.cpp to accept the chat request.")??;
     if !res.status().is_success() {
         let status = res.status();
         let detail = res.text().await.unwrap_or_default();
@@ -515,7 +739,13 @@ where
     let mut prompt_tokens: Option<u64> = None;
     let mut completion_tokens: Option<u64> = None;
 
-    while let Some(chunk) = res.chunk().await? {
+    loop {
+        let chunk_res = timeout(Duration::from_secs(300), res.chunk())
+            .await
+            .map_err(|_| "Timed out waiting for tokens from local llama.cpp (no progress for 300s).")?;
+        let Some(chunk) = chunk_res? else {
+            break;
+        };
         buffer.push_str(&String::from_utf8_lossy(&chunk));
         while let Some(pos) = buffer.find('\n') {
             let line = buffer[..pos].trim().to_string();

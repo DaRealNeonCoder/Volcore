@@ -437,7 +437,12 @@ h1, h2, h3 { margin: 0; letter-spacing: -.03em; }
 .local-ai-hint { color: var(--dim); font-size: 12px; line-height: 1.5; }
 .local-ai a { color: #ffab94; text-decoration: underline; text-underline-offset: 3px; }
 .local-ai-warning { display: grid; gap: 10px; padding: 10px 12px; border: 1px solid rgba(243,187,99,.28); border-radius: 8px; background: rgba(243,187,99,.07); color: var(--amber); font-size: 12px; line-height: 1.5; }
+.local-ai-info { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid rgba(84,217,154,.25); border-radius: 8px; background: rgba(84,217,154,.06); color: var(--text); font-size: 12px; line-height: 1.5; }
 .local-ai-error { padding: 10px 12px; border: 1px solid rgba(255,91,110,.35); border-radius: 8px; background: rgba(255,91,110,.08); color: var(--red); font-size: 12px; line-height: 1.5; }
+.local-ai-advanced { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; background: rgba(255,255,255,.015); display: grid; gap: 12px; }
+.local-ai-advanced summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--muted); user-select: none; }
+.local-ai-checkbox { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text); cursor: pointer; }
+.local-ai-checkbox input { width: auto; min-height: auto; }
 .local-ai-status-bar {
   display: flex;
   flex-wrap: wrap;

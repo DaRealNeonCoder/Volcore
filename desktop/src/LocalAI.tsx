@@ -5,6 +5,26 @@ import { ArrowLeftRight, Check, Copy, Play, RefreshCw, Send, Square, Trash2 } fr
 import catalog from "./local-ai-models.json";
 import { volcoreSiteUrl } from "./services/config";
 import {
+  defaultInferenceProfile,
+  formatBytes,
+  formatMib,
+  placementLabels,
+  type CacheStatus,
+  type DriveHealth,
+  type FlashAttnMode,
+  type HostResources,
+  type InferencePlan,
+  type InferenceProfile,
+  type KvPlacement,
+  type KvType,
+  type LazyMode,
+  type LoadMode,
+  type MeasuredAllocation,
+  type PlacementMode,
+  type ReadProbeResult,
+  type RuntimeCapabilities,
+} from "./services/localAiPlan";
+import {
   fits,
   hubCacheName,
   normalizeRepoInput,
@@ -27,9 +47,26 @@ type RuntimeInfo = {
   downloadLabel: string | null;
   downloadBytes: number | null;
 };
-type Inventory = { devices: Device[]; installed: string[]; partial: string[]; error: string | null; runtime?: RuntimeInfo };
+type Inventory = {
+  devices: Device[];
+  installed: string[];
+  partial: string[];
+  error: string | null;
+  runtime?: RuntimeInfo;
+  capabilities?: RuntimeCapabilities | null;
+  resources?: HostResources;
+};
 type Mode = "volunteer" | "inference";
-type Status = { active: boolean; message: string; mode?: Mode | null; ready?: boolean; endpoint?: string | null; runtime?: RuntimeInfo };
+type Status = {
+  active: boolean;
+  message: string;
+  mode?: Mode | null;
+  ready?: boolean;
+  endpoint?: string | null;
+  runtime?: RuntimeInfo;
+  effectivePlan?: InferencePlan | null;
+  measuredAllocation?: MeasuredAllocation | null;
+};
 type Lookup = { repo: string; revision: string; files: HubFile[] };
 type LocalFile = { name: string; path: string; bytes: number };
 type Tab = "standard" | "hub" | "local";
@@ -96,9 +133,30 @@ export function LocalAI({
   const [promptText, setPromptText] = useState("");
   const [chatBusy, setChatBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [profile, setProfile] = useState<InferenceProfile>(defaultInferenceProfile);
+  const [plan, setPlan] = useState<InferencePlan | null>(null);
+  const [probeResult, setProbeResult] = useState<ReadProbeResult | null>(null);
+  const [probingSsd, setProbingSsd] = useState(false);
+  const [driveHealth, setDriveHealth] = useState<DriveHealth | null>(null);
+  const [cacheStatus, setCacheStatus] = useState<CacheStatus | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const activeRequestIdRef = useRef<string | null>(null);
   const handledShortcutSeqRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    let mounted = true;
+    invoke<InferenceProfile>("local_ai_get_profile")
+      .then(p => { if (mounted) setProfile(p); })
+      .catch(() => {});
+    invoke<DriveHealth>("local_ai_drive_health")
+      .then(h => { if (mounted) setDriveHealth(h); })
+      .catch(() => {});
+    invoke<CacheStatus>("local_ai_cache_status")
+      .then(c => { if (mounted) setCacheStatus(c); })
+      .catch(() => {});
+    return () => { mounted = false; };
+  }, [revision]);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -179,21 +237,80 @@ export function LocalAI({
   const locked = busy || checking || status.active || installingRuntime;
   const parsedPort = Number.parseInt(portText.trim(), 10);
   const validPort = Number.isInteger(parsedPort) && parsedPort >= 1024 && parsedPort <= 65535;
+  const needsAck = mode === "inference"
+    && Boolean(plan?.acknowledgementKey && plan?.acknowledgementPrompt)
+    && profile.ssd.readProbeAcknowledgedKey !== plan?.acknowledgementKey;
   const blocked = !isTauri() ? undefined
     : !inventory ? undefined
     : installingRuntime ? "Installing the llama.cpp runtime…"
     : runtime && !runtime.installed ? "Install the llama.cpp runtime above to enable Local AI."
-    : !device ? "No GPU is available. Install or reinstall a GPU build of llama.cpp, then refresh."
+    : mode === "volunteer" && !device ? "No GPU is available. Install or reinstall a GPU build of llama.cpp, then refresh."
     : sharing ? "Pause marketplace sharing first. Local AI and sharing take turns on the GPU."
     : mode === "inference" && !validPort ? "Choose a port between 1024 and 65535."
     : !source ? undefined
-    : !fits(bytes, device.freeMib) ? "This model needs more free GPU memory than this device has. Choose a smaller model or quantization."
+    : mode === "volunteer" && device && !fits(bytes, device.freeMib) ? "This model needs more free GPU memory than this device has. Choose a smaller model or quantization."
+    : mode === "inference" && plan && !plan.feasible ? plan.blockers[0]
+    : needsAck ? "Confirm the SSD read-traffic acknowledgement below before starting."
     : undefined;
   const modelCard = tab === "standard" ? `https://huggingface.co/${model.repo}/tree/${model.revision}`
     : tab === "hub" && lookup ? `https://huggingface.co/${lookup.repo}/tree/${lookup.revision}`
     : null;
 
   const normalizedRepo = normalizeRepoInput(repoText);
+
+  useEffect(() => {
+    if (!isTauri() || !source || mode !== "inference") {
+      setPlan(null);
+      return;
+    }
+    let cancelled = false;
+    invoke<InferencePlan>("local_ai_plan", { source, profile, useFitProbe: false })
+      .then(p => { if (!cancelled) setPlan(p); })
+      .catch(() => { if (!cancelled) setPlan(null); });
+    return () => { cancelled = true; };
+  }, [mode, source, profile, inventory, revision]);
+
+  function updateProfile(updater: (prev: InferenceProfile) => InferenceProfile) {
+    setProfile(prev => {
+      const next = updater(prev);
+      if (isTauri()) {
+        void invoke<InferenceProfile>("local_ai_save_profile", { profile: next })
+          .then(saved => setProfile(saved))
+          .catch(() => {});
+      }
+      return next;
+    });
+  }
+
+  async function probeSsdRead() {
+    if (!source || !isTauri() || probingSsd) return;
+    setProbingSsd(true);
+    setProbeResult(null);
+    setError("");
+    try {
+      const res = await invoke<ReadProbeResult>("local_ai_probe_ssd_read", { source });
+      setProbeResult(res);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setProbingSsd(false);
+    }
+  }
+
+  async function cancelSsdProbe() {
+    if (!isTauri()) return;
+    await invoke("local_ai_cancel_ssd_probe").catch(() => {});
+  }
+
+  async function purgePromptCache() {
+    if (!isTauri()) return;
+    try {
+      await invoke<number>("local_ai_cache_purge");
+      setCacheStatus(await invoke<CacheStatus>("local_ai_cache_status"));
+    } catch (e) {
+      setError(String(e));
+    }
+  }
 
   async function lookUp() {
     if (!validRepo(repoText) || locked || !isTauri()) return;
@@ -243,6 +360,7 @@ export function LocalAI({
       source,
       mode: targetMode,
       port: targetMode === "inference" ? parsedPort : null,
+      profile: targetMode === "inference" ? profile : null,
     });
     onManualChange();
     setStatus(await invoke<Status>("local_ai_status"));
@@ -341,7 +459,7 @@ export function LocalAI({
     handledShortcutSeqRef.current = shortcutRequest.seq;
     const targetMode = shortcutRequest.mode;
     setMode(targetMode);
-    if (!source || !device || sharing) return;
+    if (!source || (targetMode === "volunteer" && !device) || sharing) return;
     if (status.active) {
       if (status.mode !== targetMode) void switchMode(targetMode);
       return;
@@ -388,7 +506,7 @@ export function LocalAI({
             </div>
           )}
 
-          {isTauri() && runtime?.installed && inventory?.error && (
+          {isTauri() && runtime?.installed && inventory?.error && (mode === "volunteer" || devices.length > 0) && (
             <div role="alert" className="local-ai-warning">
               <p>{inventory.error}</p>
               <div className="local-ai-actions">
@@ -436,8 +554,19 @@ export function LocalAI({
 
           <div className="local-ai-fields">
             <label>GPU
-              <select disabled={locked || !devices.length} value={device?.id ?? ""} onChange={e => { setDevice(e.target.value); setModel(""); }}>
-                {!devices.length && <option value="">No GPU available</option>}
+              <select
+                disabled={locked || !devices.length || (mode === "inference" && profile.placement === "cpuOnly")}
+                value={mode === "inference" ? (profile.deviceId ?? device?.id ?? "") : (device?.id ?? "")}
+                onChange={e => {
+                  const nextDev = e.target.value;
+                  setDevice(nextDev);
+                  setModel("");
+                  if (mode === "inference") {
+                    updateProfile(p => ({ ...p, deviceId: nextDev || null }));
+                  }
+                }}
+              >
+                {!devices.length && <option value="">No GPU available (CPU-only)</option>}
                 {devices.map(d => <option key={d.id} value={d.id}>{d.name} · {gib(d.freeMib)} GiB free</option>)}
               </select>
             </label>
@@ -456,9 +585,33 @@ export function LocalAI({
               </>
             )}
             {mode === "inference" && (
-              <label>Local API port
-                <input type="number" min={1024} max={65535} value={portText} disabled={locked} onChange={e => setPortText(e.target.value)} />
-              </label>
+              <>
+                <label>Placement
+                  <select
+                    value={profile.placement}
+                    disabled={locked}
+                    onChange={e => updateProfile(p => ({ ...p, placement: e.target.value as PlacementMode }))}
+                  >
+                    {(Object.keys(placementLabels) as PlacementMode[]).map(k => (
+                      <option key={k} value={k}>{placementLabels[k]}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>Context (tokens)
+                  <select
+                    value={profile.ctxSize}
+                    disabled={locked}
+                    onChange={e => updateProfile(p => ({ ...p, ctxSize: Number(e.target.value) }))}
+                  >
+                    {[1024, 2048, 4096, 8192, 16384, 32768].map(n => (
+                      <option key={n} value={n}>{n.toLocaleString()}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>Local API port
+                  <input type="number" min={1024} max={65535} value={portText} disabled={locked} onChange={e => setPortText(e.target.value)} />
+                </label>
+              </>
             )}
           </div>
 
@@ -494,7 +647,7 @@ export function LocalAI({
                     <select value={hubFile?.path ?? ""} disabled={locked} onChange={e => setHubPath(e.target.value)}>
                       {lookup.files.map(f => (
                         <option key={f.path} value={f.path}>
-                          {f.path} · {gb(f.bytes)}{device && !fits(f.bytes, device.freeMib) ? " · too large" : ""}
+                          {f.path} · {gb(f.bytes)}{mode === "volunteer" && device && !fits(f.bytes, device.freeMib) ? " · too large" : ""}
                         </option>
                       ))}
                     </select>
@@ -528,14 +681,281 @@ export function LocalAI({
             </div>
           )}
 
-          <div className="local-ai-summary-strip">
-            <span>Size<strong>{source ? gb(bytes) : "—"}</strong></span>
-            <span>VRAM needed<strong>{source ? `${gib(requiredMiB(bytes))} GiB` : "—"}</strong></span>
-            <span>Free VRAM<strong className={device && source && !fits(bytes, device.freeMib) ? "local-ai-short" : undefined}>{device ? `${gib(device.freeMib)} GiB` : "—"}</strong></span>
-            <span>Status<strong>{tab === "local" ? (local ? "Local file" : "Unchecked") : installed ? "Cached" : partial ? "Resumable" : "Downloads on start"}</strong></span>
-            {runtime?.installed && runtime.source && <span>Engine<strong>llama.cpp ({runtimeOrigins[runtime.source]})</strong></span>}
-            {modelCard && <a href={modelCard} target="_blank" rel="noreferrer">Model card ↗</a>}
-          </div>
+          {mode === "volunteer" ? (
+            <div className="local-ai-summary-strip">
+              <span>Size<strong>{source ? gb(bytes) : "—"}</strong></span>
+              <span>VRAM needed<strong>{source ? `${gib(requiredMiB(bytes))} GiB` : "—"}</strong></span>
+              <span>Free VRAM<strong className={device && source && !fits(bytes, device.freeMib) ? "local-ai-short" : undefined}>{device ? `${gib(device.freeMib)} GiB` : "—"}</strong></span>
+              <span>Status<strong>{tab === "local" ? (local ? "Local file" : "Unchecked") : installed ? "Cached" : partial ? "Resumable" : "Downloads on start"}</strong></span>
+              {runtime?.installed && runtime.source && <span>Engine<strong>llama.cpp ({runtimeOrigins[runtime.source]})</strong></span>}
+              {modelCard && <a href={modelCard} target="_blank" rel="noreferrer">Model card ↗</a>}
+            </div>
+          ) : (
+            <div className="local-ai-summary-strip">
+              <span>Size<strong>{source ? gb(bytes) : "—"}</strong></span>
+              <span>GPU tier<strong>{plan ? `${formatMib(plan.estimates.gpuTotalMib)} / ${formatMib(plan.estimates.gpuBudgetMib)} (${plan.effectiveGpuLayers}/${plan.totalLayers} layers)` : "—"}</strong></span>
+              <span>RAM tier<strong>{plan ? `${formatMib(plan.estimates.ramTotalMib)} / ${formatMib(plan.estimates.ramBudgetMib)}` : "—"}</strong></span>
+              <span>Volume<strong>{inventory?.resources ? `${formatBytes(inventory.resources.modelVolume.freeBytesAvailable)} free (${driveHealth?.statusLabel ?? "Drive health unavailable"})` : "—"}</strong></span>
+              <span>Status<strong>{tab === "local" ? (local ? "Local file" : "Unchecked") : installed ? "Cached" : partial ? "Resumable" : "Downloads on start"}</strong></span>
+              {runtime?.installed && runtime.source && <span>Engine<strong>llama.cpp ({runtimeOrigins[runtime.source]})</strong></span>}
+              {modelCard && <a href={modelCard} target="_blank" rel="noreferrer">Model card ↗</a>}
+            </div>
+          )}
+
+          {mode === "inference" && plan && plan.warnings.length > 0 && !status.active && (
+            <div className="local-ai-info">
+              {plan.warnings.map(w => <p key={w.code}>{w.message}</p>)}
+            </div>
+          )}
+
+          {mode === "inference" && plan?.acknowledgementPrompt && plan.acknowledgementKey && !status.active && (
+            <div className="local-ai-warning">
+              <p>{plan.acknowledgementPrompt}</p>
+              <label className="local-ai-checkbox">
+                <input
+                  type="checkbox"
+                  checked={profile.ssd.readProbeAcknowledgedKey === plan.acknowledgementKey}
+                  disabled={locked}
+                  onChange={e => updateProfile(p => ({
+                    ...p,
+                    ssd: { ...p.ssd, readProbeAcknowledgedKey: e.target.checked ? plan.acknowledgementKey : null },
+                  }))}
+                />
+                I understand weights are read-only and SSD reads may be slow. Continue with SSD weights.
+              </label>
+            </div>
+          )}
+
+          {mode === "inference" && plan && plan.alternatives.length > 0 && !plan.feasible && !status.active && (
+            <p className="local-ai-hint">Suggestions: {plan.alternatives.join(" · ")}</p>
+          )}
+
+          {mode === "inference" && (
+            <details className="local-ai-advanced">
+              <summary>Advanced placement, KV cache, SSD weights &amp; prompt cache</summary>
+              <div className="local-ai-fields">
+                <label>GPU layers (blank = Auto)
+                  <input
+                    type="number"
+                    min={0}
+                    max={999}
+                    placeholder="Auto"
+                    disabled={locked || profile.placement === "cpuOnly"}
+                    value={profile.gpuLayers ?? ""}
+                    onChange={e => updateProfile(p => ({
+                      ...p,
+                      gpuLayers: e.target.value === "" ? null : Number(e.target.value),
+                    }))}
+                  />
+                </label>
+                <label>GPU reserve (MiB, blank = Auto)
+                  <input
+                    type="number"
+                    min={0}
+                    max={65536}
+                    placeholder="Auto"
+                    disabled={locked}
+                    value={profile.gpuReserveMib ?? ""}
+                    onChange={e => updateProfile(p => ({
+                      ...p,
+                      gpuReserveMib: e.target.value === "" ? null : Number(e.target.value),
+                    }))}
+                  />
+                </label>
+                <label>RAM reserve (MiB, blank = Auto)
+                  <input
+                    type="number"
+                    min={0}
+                    max={262144}
+                    placeholder="Auto"
+                    disabled={locked}
+                    value={profile.ramReserveMib ?? ""}
+                    onChange={e => updateProfile(p => ({
+                      ...p,
+                      ramReserveMib: e.target.value === "" ? null : Number(e.target.value),
+                    }))}
+                  />
+                </label>
+                <label>KV placement
+                  <select
+                    value={profile.kvPlacement}
+                    disabled={locked || profile.placement === "cpuOnly"}
+                    onChange={e => updateProfile(p => ({ ...p, kvPlacement: e.target.value as KvPlacement }))}
+                  >
+                    <option value="followLayers">Follow layers</option>
+                    <option value="ram">System RAM (--no-kv-offload)</option>
+                  </select>
+                </label>
+                <label>KV type (K)
+                  <select
+                    value={profile.cacheTypeK}
+                    disabled={locked}
+                    onChange={e => updateProfile(p => ({ ...p, cacheTypeK: e.target.value as KvType }))}
+                  >
+                    <option value="f16">f16 (default)</option>
+                    <option value="q8_0">q8_0 (~50% size)</option>
+                    <option value="q4_0">q4_0 (~25% size)</option>
+                    <option value="bf16">bf16</option>
+                  </select>
+                </label>
+                <label>KV type (V)
+                  <select
+                    value={profile.cacheTypeV}
+                    disabled={locked}
+                    onChange={e => updateProfile(p => ({ ...p, cacheTypeV: e.target.value as KvType }))}
+                  >
+                    <option value="f16">f16 (default)</option>
+                    <option value="q8_0">q8_0 (~50% size)</option>
+                    <option value="q4_0">q4_0 (~25% size)</option>
+                    <option value="bf16">bf16</option>
+                  </select>
+                </label>
+                <label>Batch / Microbatch
+                  <div className="local-ai-actions">
+                    <input
+                      type="number"
+                      min={32}
+                      max={8192}
+                      disabled={locked}
+                      value={profile.batchSize}
+                      onChange={e => updateProfile(p => ({ ...p, batchSize: Number(e.target.value) || 1024 }))}
+                    />
+                    <input
+                      type="number"
+                      min={16}
+                      max={4096}
+                      disabled={locked}
+                      value={profile.ubatchSize}
+                      onChange={e => updateProfile(p => ({ ...p, ubatchSize: Number(e.target.value) || 256 }))}
+                    />
+                  </div>
+                </label>
+                <label>Threads (blank = Auto)
+                  <input
+                    type="number"
+                    min={1}
+                    max={256}
+                    placeholder="Auto"
+                    disabled={locked}
+                    value={profile.threads ?? ""}
+                    onChange={e => updateProfile(p => ({
+                      ...p,
+                      threads: e.target.value === "" ? null : Number(e.target.value),
+                    }))}
+                  />
+                </label>
+                <label>Flash Attention
+                  <select
+                    value={profile.flashAttn}
+                    disabled={locked}
+                    onChange={e => updateProfile(p => ({ ...p, flashAttn: e.target.value as FlashAttnMode }))}
+                  >
+                    <option value="auto">Auto</option>
+                    <option value="on">On</option>
+                    <option value="off">Off</option>
+                  </select>
+                </label>
+                <label className="local-ai-wide">Model storage directory (blank = default app data)
+                  <input
+                    type="text"
+                    placeholder="Default app data folder"
+                    disabled={locked}
+                    value={profile.modelDir ?? ""}
+                    onChange={e => updateProfile(p => ({ ...p, modelDir: e.target.value || null }))}
+                  />
+                </label>
+              </div>
+
+              {profile.placement === "ssdWeights" && (
+                <div className="local-ai-fields">
+                  <label>Load mode
+                    <select
+                      value={profile.ssd.loadMode}
+                      disabled={locked}
+                      onChange={e => updateProfile(p => ({ ...p, ssd: { ...p.ssd, loadMode: e.target.value as LoadMode } }))}
+                    >
+                      <option value="auto">Auto</option>
+                      <option value="mmap">mmap (read-only)</option>
+                      <option value="none">none</option>
+                    </select>
+                  </label>
+                  <label>Lazy tensor mode (PLE)
+                    <select
+                      value={profile.ssd.lazyMode}
+                      disabled={locked}
+                      onChange={e => updateProfile(p => ({ ...p, ssd: { ...p.ssd, lazyMode: e.target.value as LazyMode } }))}
+                    >
+                      <option value="auto">Auto</option>
+                      <option value="on">On</option>
+                      <option value="off">Off</option>
+                    </select>
+                  </label>
+                  <label className="local-ai-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={profile.ssd.allowOversizeMmap}
+                      disabled={locked}
+                      onChange={e => updateProfile(p => ({ ...p, ssd: { ...p.ssd, allowOversizeMmap: e.target.checked } }))}
+                    />
+                    Experimental: allow oversize mmap beyond RAM
+                  </label>
+                  <label className="local-ai-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={profile.ssd.cpuMoe}
+                      disabled={locked}
+                      onChange={e => updateProfile(p => ({ ...p, ssd: { ...p.ssd, cpuMoe: e.target.checked } }))}
+                    />
+                    Keep MoE experts on CPU (--cpu-moe)
+                  </label>
+                  <div className="local-ai-actions local-ai-wide">
+                    <button type="button" className="secondary-button" disabled={locked || probingSsd || !source} onClick={() => void probeSsdRead()}>
+                      {probingSsd ? "Probing SSD…" : "Probe SSD read speed"}
+                    </button>
+                    {probingSsd && (
+                      <button type="button" className="outline-button" onClick={() => void cancelSsdProbe()}>
+                        Cancel probe
+                      </button>
+                    )}
+                    {probeResult && (
+                      <span className="local-ai-hint">
+                        Measured by Volcore: {probeResult.readMibPerSec.toFixed(1)} MiB/s ({formatBytes(probeResult.bytesRead)} in {probeResult.elapsedMs} ms){probeResult.cancelled ? " · cancelled" : ""}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div className="local-ai-fields">
+                <label className="local-ai-checkbox local-ai-wide">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(cacheStatus?.available && profile.promptCache.enabled)}
+                    disabled={locked || !cacheStatus?.available}
+                    onChange={e => updateProfile(p => ({ ...p, promptCache: { ...p.promptCache, enabled: e.target.checked } }))}
+                  />
+                  Enable bounded SSD prompt prefix cache (unavailable in this build · default inference makes zero KV writes)
+                </label>
+                {!cacheStatus?.available && (
+                  <p className="local-ai-hint local-ai-wide">
+                    {cacheStatus?.unavailableReason ?? "SSD prompt persistence is gated until a bounded writer and private loopback snapshot proxy are wired."}
+                  </p>
+                )}
+                {(cacheStatus?.retainedBytes ?? 0) > 0 && (
+                  <div className="local-ai-actions local-ai-wide">
+                    <button type="button" className="outline-button" disabled={locked} onClick={() => void purgePromptCache()}>
+                      Purge prompt cache
+                    </button>
+                    {cacheStatus && (
+                      <span className="local-ai-hint">
+                        Retained: {formatBytes(cacheStatus.retainedBytes)} · 24h writes: {formatBytes(cacheStatus.dailyWrittenBytes)} / {formatBytes(cacheStatus.dailyBudgetBytes)}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+            </details>
+          )}
 
           {blocked && !status.active && <p role="note" className="local-ai-warning">{blocked}</p>}
           {error && <p role="alert" className="local-ai-error">{error}</p>}
@@ -593,8 +1013,24 @@ export function LocalAI({
                 <h2>Personal Inference</h2>
                 <div className="local-ai-chat-meta">
                   {status.ready && status.endpoint
-                    ? <><code>{status.endpoint}</code><span>·</span><span>model <code>volcore</code></span></>
-                    : <span>Loading weights onto the GPU…</span>}
+                    ? <>
+                        <code>{status.endpoint}</code>
+                        <span>·</span>
+                        <span>model <code>volcore</code></span>
+                        {status.effectivePlan && (
+                          <>
+                            <span>·</span>
+                            <span>{placementLabels[status.effectivePlan.effectivePlacement]} ({status.measuredAllocation?.offloadedLayers ?? status.effectivePlan.effectiveGpuLayers}/{status.measuredAllocation?.totalLayers ?? status.effectivePlan.totalLayers} GPU layers, ctx {status.effectivePlan.effectiveCtxSize})</span>
+                          </>
+                        )}
+                        {status.measuredAllocation?.childWorkingSetMib != null && (
+                          <>
+                            <span>·</span>
+                            <span>Measured by Volcore: {formatMib(status.measuredAllocation.childWorkingSetMib)} working set</span>
+                          </>
+                        )}
+                      </>
+                    : <span>{status.message || "Preparing model…"}</span>}
                 </div>
               </div>
               <div className="local-ai-actions">
