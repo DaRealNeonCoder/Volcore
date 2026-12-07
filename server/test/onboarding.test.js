@@ -24,10 +24,11 @@ function fakeStripe() {
     state.calls.push({
       method: init.method,
       path: u.pathname,
-      params: init.body ? new URLSearchParams(init.body) : null,
+      params: init.body && init.headers?.['content-type'] !== 'application/json' ? new URLSearchParams(init.body) : null,
+      json: init.body && init.headers?.['content-type'] === 'application/json' ? JSON.parse(init.body) : null,
       headers: init.headers,
     });
-    if (u.pathname === '/v1/accounts' && init.method === 'POST') {
+    if (u.pathname === '/v2/core/accounts' && init.method === 'POST') {
       state.created += 1;
       return Response.json({ id: 'acct_test_1' });
     }
@@ -211,11 +212,11 @@ test('stripe onboarding creates one connected account, then reports ready once S
     assert.equal(first.status, 'onboarding');
     assert.equal(first.url, 'https://connect.stripe.com/setup/test');
     assert.equal(stripe.state.created, 1);
-    const create = stripe.state.calls.find((c) => c.path === '/v1/accounts' && c.method === 'POST');
+    const create = stripe.state.calls.find((c) => c.path === '/v2/core/accounts' && c.method === 'POST');
     assert.equal(create.headers['idempotency-key'], `acct-${creds.providerId}`, 'account creation is idempotent per host');
-    assert.equal(create.params.get('type'), 'express');
-    assert.equal(create.params.get('metadata[provider_id]'), creds.providerId);
-    assert.equal(create.params.get('capabilities[transfers][requested]'), 'true');
+    assert.equal(create.json.dashboard, 'express');
+    assert.equal(create.json.metadata.provider_id, creds.providerId);
+    assert.equal(create.json.configuration.recipient.capabilities.stripe_balance.stripe_transfers.requested, true);
     const link = stripe.state.calls.find((c) => c.path === '/v1/account_links');
     assert.equal(link.params.get('account'), 'acct_test_1');
     assert.equal(link.params.get('type'), 'account_onboarding');
@@ -256,7 +257,7 @@ test('a host cannot trigger Stripe lookups faster than the cooldown allows', asy
     const again = await p.next('payout_account');
     assert.equal(again.status, 'error', 'the second request right after the first is refused');
     assert.equal(stripe.state.calls.filter((c) => c.path === '/v1/accounts/acct_test_1').length, 0);
-    assert.equal(stripe.state.calls.filter((c) => c.path === '/v1/accounts' && c.method === 'POST').length, 1);
+    assert.equal(stripe.state.calls.filter((c) => c.path === '/v2/core/accounts' && c.method === 'POST').length, 1);
     p.ws.close();
   } finally {
     await t.stop();

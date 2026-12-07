@@ -390,7 +390,7 @@ mod tests {
     #[test]
     fn pins_and_memory_budgets() {
         let models = catalog();
-        assert_eq!(models.len(), 4);
+        assert_eq!(models.len(), 5);
         for m in models {
             assert_eq!(m.revision.len(), 40);
             for v in m.variants {

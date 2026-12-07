@@ -45,7 +45,7 @@ export function saladBadge(status: SaladStatus | null): string {
   if (!status) return "Checking";
   if (status.message.includes("desktop app")) return "Desktop only";
   if (!status.installed && !status.saladRunning) return "Not installed";
-  if (!status.backupOn) return "Off";
+  if (!status.backupOn) return status.saladRunning ? "Running" : "Off";
   if (status.phase === "error") return "Needs attention";
   if (status.phase === "paused-for-job") return "Paused for job";
   return status.saladRunning ? "Earning" : "Starting";

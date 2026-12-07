@@ -14,7 +14,7 @@ export function PageIntro({ eyebrow, title, description, action }: PageIntroProp
     <section className="relative overflow-hidden border-b border-white/10 bg-[#111217] px-6 pb-16 pt-36 sm:px-10 lg:px-12 lg:pb-20">
       <div className="grid-fade pointer-events-none absolute inset-0 opacity-40" />
       <div className="relative mx-auto max-w-[1240px]">
-        <p className="mb-4 text-[10px] uppercase tracking-[0.2em] text-[var(--volcano-bright)]">{eyebrow}</p>
+        <p className="mb-4 text-xs uppercase tracking-[0.2em] text-[var(--volcano-bright)]">{eyebrow}</p>
         <div className="max-w-3xl">
           <h1 className="display-font text-5xl font-medium leading-[0.98] text-white sm:text-7xl">{title}</h1>
           <p className="mt-6 max-w-2xl text-base leading-7 text-[#9798a4] sm:text-lg">{description}</p>

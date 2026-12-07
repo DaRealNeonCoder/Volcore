@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
-import { LocalAI } from "./LocalAI";
+import { LocalAI, type LocalAiShortcutRequest } from "./LocalAI";
 import {
   Activity,
   AlertTriangle,
@@ -10,6 +10,7 @@ import {
   Cpu,
   Gauge,
   HardDrive,
+  Keyboard,
   Laptop,
   LayoutDashboard,
   Link2,
@@ -66,7 +67,6 @@ import {
   updateResources as pushResourcesToServer,
 } from "./services/providerClient";
 import type {
-  ActivityCategory,
   ActivityEvent,
   EarningsSnapshot,
   HardwareSnapshot,
@@ -82,6 +82,20 @@ import { AutomationPanel } from "./AutomationPanel";
 import { idleSchedule, releaseSchedule, runSchedule, winningRule, type AutomationRule, type ScheduleIo, type ScheduleState } from "./services/automation";
 import { idleSeconds, isFullscreenApp } from "./services/idle";
 import { localAiStatus, startScheduledLocalAi, stopLocalAiAndWait } from "./services/localAiHost";
+import {
+  comboFromEvent,
+  DEFAULT_SHORTCUTS,
+  matchesShortcut,
+  SHORTCUT_LABELS,
+  type ShortcutAction,
+  type ShortcutMap,
+} from "./services/shortcuts";
+
+/** Formats a numeric metric with at most 1 decimal place (strips trailing .0). */
+function fmt1(value: number): string {
+  if (!Number.isFinite(value)) return "0";
+  return String(Math.round(value * 10) / 10);
+}
 
 const unknownHardware: HardwareSnapshot = {
   cpuName: "Reading hardware…",
@@ -137,6 +151,7 @@ const initialPreferences: PersistedPreferences = {
   saladBackup: true,
   startSharingOnLaunch: false,
   automation: [],
+  shortcuts: DEFAULT_SHORTCUTS,
 };
 
 const navItems: Array<{ id: Page; label: string; icon: typeof LayoutDashboard }> = [
@@ -145,7 +160,6 @@ const navItems: Array<{ id: Page; label: string; icon: typeof LayoutDashboard }>
   { id: "resources", label: "Resources", icon: SlidersHorizontal },
   { id: "jobs", label: "Jobs", icon: Zap },
   { id: "earnings", label: "Earnings", icon: Wallet },
-  { id: "activity", label: "Activity", icon: Activity },
   { id: "settings", label: "Settings", icon: Settings2 },
 ];
 
@@ -167,6 +181,7 @@ function App() {
   const [sharingError, setSharingError] = useState<string | null>(null);
   const [guardPauseReason, setGuardPauseReason] = useState<string | null>(null);
   const [localAiActive, setLocalAiActive] = useState(false);
+  const [localAiShortcut, setLocalAiShortcut] = useState<LocalAiShortcutRequest | null>(null);
   const [salad, setSalad] = useState<SaladStatus | null>(null);
   const [scheduleRuleId, setScheduleRuleId] = useState<string | null>(null);
   // Schedule bookkeeping and the latest values its timer reads. Refs, because the timer outlives renders.
@@ -456,6 +471,13 @@ function App() {
     };
   }, [preferences?.setupComplete, serverConnected]);
 
+  const shortcutHandlerRef = useRef<(event: KeyboardEvent) => void>(() => undefined);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => shortcutHandlerRef.current(event);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   if (!preferences) {
     return <div className="loading-shell"><RefreshCw size={18} /> Loading…</div>;
   }
@@ -553,6 +575,10 @@ function App() {
     setPreferences((current) => (current ? { ...current, automation: rules } : current));
   };
 
+  const saveShortcuts = (shortcuts: ShortcutMap) => {
+    setPreferences((current) => (current ? { ...current, shortcuts } : current));
+  };
+
   const handleCancelJob = async (jobId: string) => {
     await cancelJob(jobId);
     logActivity({ category: "job", title: "Job cancellation requested", detail: `Requested stop for ${jobId.slice(0, 12)}.`, tone: "warning" });
@@ -583,6 +609,41 @@ function App() {
     },
   };
 
+  shortcutHandlerRef.current = (event: KeyboardEvent) => {
+    if (!preferences.setupComplete) return;
+    if (document.body.dataset.recordingShortcut === "true") return;
+    const target = event.target as HTMLElement | null;
+    const editing = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable);
+    if (editing && !event.ctrlKey && !event.metaKey && !event.altKey) return;
+
+    const shortcuts = preferences.shortcuts ?? DEFAULT_SHORTCUTS;
+    if (matchesShortcut(event, shortcuts.startLocalInference)) {
+      event.preventDefault();
+      setPage("local-ai");
+      setLocalAiShortcut((prev) => ({ mode: "inference", seq: (prev?.seq ?? 0) + 1 }));
+      return;
+    }
+    if (matchesShortcut(event, shortcuts.startLocalVolunteer)) {
+      event.preventDefault();
+      setPage("local-ai");
+      setLocalAiShortcut((prev) => ({ mode: "volunteer", seq: (prev?.seq ?? 0) + 1 }));
+      return;
+    }
+    if (matchesShortcut(event, shortcuts.stopLocalAi) && localAiActive) {
+      event.preventDefault();
+      void stopLocalAiAndWait();
+      return;
+    }
+    if (matchesShortcut(event, shortcuts.toggleSharing)) {
+      event.preventDefault();
+      if (preferences.sharingState === "working") {
+        void setSharingState("paused", "Sharing paused via shortcut");
+      } else {
+        void setSharingState("working", "Sharing started via shortcut");
+      }
+    }
+  };
+
   if (!preferences.setupComplete) {
     return <Onboarding preferences={preferences} onComplete={(next) => { setPreferences(next); setPage("overview"); }} />;
   }
@@ -605,11 +666,18 @@ function App() {
       />
       <main className="main-panel">
         <div className="page-content">
-          {page === "local-ai" && <LocalAI sharing={serverConnected || preferences.sharingState === "working"} onManualChange={() => { scheduleRef.current = releaseSchedule(scheduleRef.current, "local-ai"); }} />}
+          {page === "local-ai" && (
+            <LocalAI
+              sharing={serverConnected || preferences.sharingState === "working"}
+              onManualChange={() => { scheduleRef.current = releaseSchedule(scheduleRef.current, "local-ai"); }}
+              shortcutRequest={localAiShortcut}
+            />
+          )}
           {page === "overview" && (
             <Overview
               metrics={metrics}
               jobs={jobs}
+              activity={activity}
               state={preferences.sharingState}
               serverConnected={serverConnected}
               quarantined={quarantined}
@@ -621,6 +689,7 @@ function App() {
               onSelectJob={setSelectedJob}
               hardware={hardware}
               earnings={earnings}
+              salad={salad}
             />
           )}
           {page === "resources" && <Resources resources={preferences.resources} hardware={hardware} metrics={metrics} onSave={saveResources} />}
@@ -635,7 +704,6 @@ function App() {
               onRateChange={saveElectricityRate}
             />
           )}
-          {page === "activity" && <ActivityPage events={activity} />}
           {page === "settings" && (
             <Settings
               preferences={preferences}
@@ -651,6 +719,7 @@ function App() {
               onSaladToggle={toggleSaladBackup}
               activeRuleId={scheduleRuleId}
               onAutomationChange={saveAutomation}
+              onShortcutsChange={saveShortcuts}
             />
           )}
         </div>
@@ -697,7 +766,12 @@ function Sidebar({
       <div className="brand"><span className="brand-mark">V/</span><span>Volcore Host</span></div>
       <nav className="side-nav" aria-label="Main navigation">
         {navItems.map(({ id, label, icon: Icon }) => (
-          <button key={id} className={`nav-item ${page === id ? "active" : ""}`} onClick={() => setPage(id)} aria-current={page === id ? "page" : undefined}>
+          <button
+            key={id}
+            className={`nav-item ${page === id ? "active" : ""}`}
+            onClick={() => setPage(id)}
+            aria-current={page === id ? "page" : undefined}
+          >
             <Icon size={17} />
             <span>{label}</span>
             {id === "jobs" && runningCount > 0 && <span className="nav-count">{runningCount}</span>}
@@ -912,6 +986,7 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
 function Overview({
   metrics,
   jobs,
+  activity,
   state,
   serverConnected,
   quarantined,
@@ -923,9 +998,11 @@ function Overview({
   onSelectJob,
   hardware,
   earnings,
+  salad,
 }: {
   metrics: MetricsSnapshot;
   jobs: Job[];
+  activity: ActivityEvent[];
   state: SharingState;
   serverConnected: boolean;
   quarantined: boolean;
@@ -937,8 +1014,10 @@ function Overview({
   onSelectJob: (job: Job) => void;
   hardware: HardwareSnapshot;
   earnings: EarningsSnapshot;
+  salad: SaladStatus | null;
 }) {
   const runningJobs = jobs.filter((job) => job.status === "running");
+  const recentEvents = activity.slice(0, 6);
   const headline = localAiActive
     ? "Local AI is active"
     : quarantined
@@ -951,7 +1030,7 @@ function Overview({
             ? (serverConnected ? "Sharing is on" : "Connecting to Volcore…")
             : "Ready to share";
   const blurb = localAiActive
-    ? "Local AI is using the GPU. Stop it from the Local AI tab before starting marketplace sharing."
+    ? "Local AI is currently using your GPU. Open Local AI to chat, switch between personal inference and swarm volunteering, or stop it."
     : quarantined
       ? "This machine is quarantined by Volcore and cannot accept new jobs until cleared."
       : guardPauseReason
@@ -960,24 +1039,35 @@ function Overview({
           ? "New jobs are blocked until you resume."
           : state === "working"
             ? (serverConnected ? "Your spare capacity is accepting jobs from the network." : "Reconnecting to the Volcore coordination server…")
-            : "Start sharing when you want to contribute spare capacity.";
+            : "Start sharing to earn on the marketplace, or open Local AI for personal inference and swarm volunteering.";
+  const panelTone = localAiActive ? "local-ai" : guardPauseReason ? "paused" : state;
 
   return (
     <div className="overview-page">
       <PageHeader title="Overview" />
 
       <div className="hero-row">
-        <section className={`status-panel ${guardPauseReason ? "paused" : state}`}>
+        <section className={`status-panel ${panelTone}`}>
           <div className="status-main">
             <div>
               <h2>{headline}</h2>
               <p>{blurb}</p>
             </div>
             {localAiActive
-              ? <button className="secondary-button" onClick={() => onNavigate("local-ai")}><Sparkles size={15} /> Open Local AI</button>
+              ? <button className="primary-button" onClick={() => onNavigate("local-ai")}><Sparkles size={15} /> Open Local AI</button>
               : <StateButton state={state} onStateChange={onStateChange} />}
           </div>
           {sharingError && <p role="alert" className="warning-note"><AlertTriangle size={15} /> {sharingError}</p>}
+          {salad && (salad.saladRunning || salad.phase === "paused-for-job" || salad.phase === "error") && (
+            <div className="status-hardware" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", marginTop: "8px" }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                <Zap size={13} />
+                Salad: <strong>{saladBadge(salad)}</strong>
+                {salad.saladRunning ? " · Salad app is running" : salad.phase === "paused-for-job" ? " · Paused for Volcore job" : ` · ${salad.message}`}
+              </span>
+              <button className="text-button" type="button" onClick={() => onNavigate("settings")}>Settings</button>
+            </div>
+          )}
           <p className="status-hardware">{hardware.cpuName} <span>/</span> {hardware.gpuName}</p>
         </section>
 
@@ -1003,15 +1093,40 @@ function Overview({
         <MetricCard label="GPU memory" icon={<Gauge size={16} />} total={metrics.gpuMemory} share={null} />
       </div>
 
-      <section className="panel jobs-panel">
-        <div className="section-heading compact">
-          <h2>Active jobs</h2>
-          <button className="text-button" onClick={() => onNavigate("jobs")}>All jobs</button>
-        </div>
-        {runningJobs.length === 0
-          ? <EmptyState icon={<Check size={19} />} title="No active jobs" text={state === "working" ? "Waiting for the next workload." : state === "paused" ? "Resume sharing to accept new workloads." : "Start sharing to accept the next workload."} />
-          : <div className="job-list">{runningJobs.map((job) => <JobRow key={job.id} job={job} onClick={() => onSelectJob(job)} />)}</div>}
-      </section>
+      <div className="overview-bottom">
+        <section className="panel jobs-panel">
+          <div className="section-heading compact">
+            <h2>Active jobs</h2>
+            <button className="text-button" onClick={() => onNavigate("jobs")}>All jobs</button>
+          </div>
+          {runningJobs.length === 0
+            ? <EmptyState icon={<Check size={19} />} title="No active jobs" text={state === "working" ? "Waiting for the next workload." : state === "paused" ? "Resume sharing to accept new workloads." : "Start sharing to accept the next workload."} />
+            : <div className="job-list">{runningJobs.map((job) => <JobRow key={job.id} job={job} onClick={() => onSelectJob(job)} />)}</div>}
+        </section>
+
+        <section className="panel jobs-panel">
+          <div className="section-heading compact">
+            <h2>Recent activity</h2>
+            <span className="muted-note">{activity.length} {activity.length === 1 ? "event" : "events"}</span>
+          </div>
+          {recentEvents.length === 0
+            ? <EmptyState icon={<Activity size={19} />} title="No recent events" text="Sharing, job, and settings updates appear here." />
+            : (
+              <div className="overview-activity-list">
+                {recentEvents.map((event) => (
+                  <div className="overview-activity-item" key={event.id}>
+                    <span className={`activity-dot ${event.tone}`} />
+                    <div>
+                      <strong>{event.title}</strong>
+                      <p>{event.detail}</p>
+                    </div>
+                    <small>{event.time}</small>
+                  </div>
+                ))}
+              </div>
+            )}
+        </section>
+      </div>
     </div>
   );
 }
@@ -1030,14 +1145,15 @@ function MiniChart({ values }: { values: number[] }) {
 }
 
 function MetricCard({ label, icon, total, share }: { label: string; icon: React.ReactNode; total: number | null; share: number | null }) {
+  const clamped = total === null ? 0 : Math.max(0, Math.min(100, total));
   return (
     <div className="metric-card">
       <div className="metric-header"><span className="metric-icon">{icon}</span>{label}</div>
       {total === null ? <div className="unavailable-value">Unavailable</div> : (
         <>
-          <div className="metric-value">{total}%</div>
-          <div className="metric-bar"><span style={{ width: `${total}%` }} /></div>
-          {share !== null && <div className="metric-detail">Volcore <strong>{share}%</strong></div>}
+          <div className="metric-value">{fmt1(total)}%</div>
+          <div className="metric-bar"><span style={{ width: `${clamped}%` }} /></div>
+          {share !== null && <div className="metric-detail">Volcore <strong>{fmt1(share)}%</strong></div>}
         </>
       )}
     </div>
@@ -1077,22 +1193,22 @@ function Resources({ resources, hardware, metrics, onSave }: { resources: Resour
         <section className="panel settings-panel">
           <PanelTitle icon={<Cpu size={16} />} title="CPU" detail={`${hardware.cpuName}, ${hardware.cpuCores} cores`} />
           <RangeField label="Maximum CPU share" value={draft.cpuLimit} min={10} max={90} suffix="%" onChange={(value) => setDraft({ ...draft, cpuLimit: value })} />
-          <p className="info-line">Now using <strong>{metrics.cpuTotal}%</strong> total, <strong>{metrics.cpuVolcore}%</strong> for Volcore</p>
+          <p className="info-line">Now using <strong>{fmt1(metrics.cpuTotal)}%</strong> total, <strong>{fmt1(metrics.cpuVolcore)}%</strong> for Volcore</p>
         </section>
         <section className="panel settings-panel">
-          <PanelTitle icon={<MemoryStick size={16} />} title="Memory" detail={`${hardware.ramTotalGb} GB total`} />
+          <PanelTitle icon={<MemoryStick size={16} />} title="Memory" detail={`${fmt1(hardware.ramTotalGb)} GB total`} />
           <RangeField label="Maximum RAM" value={ramValue} min={2} max={ramMax} suffix=" GB" disabled={hardware.ramTotalGb <= 2} onChange={(value) => setDraft({ ...draft, ramLimitGb: value })} />
-          <p className="info-line">Now using <strong>{metrics.ramTotal}%</strong> total, <strong>{metrics.ramVolcore}%</strong> for Volcore</p>
+          <p className="info-line">Now using <strong>{fmt1(metrics.ramTotal)}%</strong> total, <strong>{fmt1(metrics.ramVolcore)}%</strong> for Volcore</p>
         </section>
         <section className="panel settings-panel">
           <PanelTitle icon={<MonitorCog size={16} />} title="GPU" detail={gpuDetail} />
           <Toggle label="Share GPU" description="Allow GPU workloads on this adapter." value={draft.gpuEnabled} onChange={(value) => setDraft({ ...draft, gpuEnabled: value })} />
-          <p className="info-line">Temperature <strong>{metrics.gpuTemp === null ? "unavailable" : `${metrics.gpuTemp}°C`}</strong>, limit <strong>{draft.maxGpuTemp}°C</strong></p>
+          <p className="info-line">Temperature <strong>{metrics.gpuTemp === null ? "unavailable" : `${fmt1(metrics.gpuTemp)}°C`}</strong>, limit <strong>{draft.maxGpuTemp}°C</strong></p>
         </section>
         <section className="panel settings-panel">
-          <PanelTitle icon={<HardDrive size={16} />} title="Storage" detail={`${hardware.storageTotalGb} GB total`} />
-          <div className="diagnostic-row"><span>Disk used</span><strong>{metrics.disk}%</strong></div>
-          <div className="diagnostic-row"><span>Job scratch budget (in RAM)</span><strong>{Math.round(scratchMb / 1024 * 10) / 10} GB</strong></div>
+          <PanelTitle icon={<HardDrive size={16} />} title="Storage" detail={`${Math.round(hardware.storageTotalGb)} GB total`} />
+          <div className="diagnostic-row"><span>Disk used</span><strong>{fmt1(metrics.disk)}%</strong></div>
+          <div className="diagnostic-row"><span>Job scratch budget (in RAM)</span><strong>{fmt1(scratchMb / 1024)} GB</strong></div>
           <p className="info-line">Job scratch runs in VM memory (25% of your RAM limit), and app data stays separate from your personal files.</p>
         </section>
       </div>
@@ -1111,10 +1227,19 @@ function PanelTitle({ icon, title, detail }: { icon: React.ReactNode; title: str
 }
 
 function RangeField({ label, value, min, max, suffix, disabled, onChange }: { label: string; value: number; min: number; max: number; suffix: string; disabled?: boolean; onChange: (value: number) => void }) {
+  const pct = max > min ? Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100)) : 0;
   return (
     <label className="range-field">
-      <span className="field-label"><span>{label}</span><b>{value}{suffix}</b></span>
-      <input type="range" min={min} max={max} value={value} disabled={disabled} onChange={(event) => onChange(Number(event.target.value))} />
+      <span className="field-label"><span>{label}</span><b>{fmt1(value)}{suffix}</b></span>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        value={value}
+        disabled={disabled}
+        style={{ "--pct": `${pct}%` } as React.CSSProperties}
+        onChange={(event) => onChange(Number(event.target.value))}
+      />
     </label>
   );
 }
@@ -1202,7 +1327,7 @@ function Earnings({
           <div className="section-heading compact"><h2>Pending payout</h2></div>
           <div className="net-value">{formatCurrency(earnings.pending)}<small>unpaid balance</small></div>
           <MiniChart values={earnings.chart} />
-          <p className="muted-note">Earnings settle per completed marketplace job and batch at $1.00 minimum.</p>
+          <p className="muted-note">Earnings settle per completed marketplace job and batch monthly at $25.00 minimum.</p>
         </section>
         <section className="panel net-panel">
           <div className="section-heading compact"><h2>Net after power (estimate)</h2></div>
@@ -1342,39 +1467,6 @@ function InvitePanel({ serverConnected }: { serverConnected: boolean }) {
   );
 }
 
-/* ---------- Activity ---------- */
-
-function ActivityPage({ events }: { events: ActivityEvent[] }) {
-  const [filter, setFilter] = useState<"all" | ActivityCategory>("all");
-  const visible = filter === "all" ? events : events.filter((event) => event.category === filter);
-  return (
-    <div className="activity-page">
-      <PageHeader title="Activity" text="Connection, sharing, job, and settings history on this device." />
-      <div className="filter-pills">
-        {(["all", "sharing", "job", "settings", "earnings", "system"] as const).map((item) => (
-          <button key={item} className={filter === item ? "active" : ""} onClick={() => setFilter(item)}>{item === "all" ? "All" : item[0].toUpperCase() + item.slice(1)}</button>
-        ))}
-      </div>
-      {visible.length === 0
-        ? <EmptyState icon={<Activity size={19} />} title="No events" text="Nothing in this category yet." />
-        : (
-          <div className="activity-list">
-            {visible.map((event) => (
-              <div className="activity-item" key={event.id}>
-                <span className={`activity-dot ${event.tone}`} />
-                <div>
-                  <strong>{event.title}</strong>
-                  <p>{event.detail}</p>
-                </div>
-                <small>{event.time}</small>
-              </div>
-            ))}
-          </div>
-        )}
-    </div>
-  );
-}
-
 /* ---------- Settings ---------- */
 
 function Settings({
@@ -1391,6 +1483,7 @@ function Settings({
   onSaladToggle,
   activeRuleId,
   onAutomationChange,
+  onShortcutsChange,
 }: {
   preferences: PersistedPreferences;
   onSave: (next: PersistedPreferences) => void;
@@ -1405,6 +1498,7 @@ function Settings({
   onSaladToggle: (enabled: boolean) => void;
   activeRuleId: string | null;
   onAutomationChange: (rules: AutomationRule[]) => void;
+  onShortcutsChange: (shortcuts: ShortcutMap) => void;
 }) {
   const [draft, setDraft] = useState(preferences);
   useEffect(() => { setDraft(preferences); }, [preferences]);
@@ -1416,53 +1510,140 @@ function Settings({
   return (
     <div className="settings-page">
       <PageHeader title="Settings" action={<SaveAction dirty={dirty} onSave={() => onSave(draft)} label="Save settings" />} />
-      <div className="card-grid">
-        <section className="panel settings-panel">
-          <PanelTitle icon={<Power size={16} />} title="General" />
-          <Toggle label="Start sharing when the app opens" description="Starts marketplace sharing once the hardware check has passed." value={draft.startSharingOnLaunch} onChange={(value) => setDraft({ ...draft, startSharingOnLaunch: value })} />
-          <Toggle label="Pause during fullscreen apps" description="Best effort, e.g. while gaming." value={draft.resources.pauseOnFullscreen} onChange={(value) => setResource({ pauseOnFullscreen: value })} />
-          <div className="panel-actions">
-            <button className="outline-button" type="button" onClick={onResetSetup}>Re-run setup wizard</button>
+
+      <div className="settings-sections">
+        <div className="settings-group">
+          <h2 className="settings-group-title">General & Safety</h2>
+          <div className="card-grid equal-grid">
+            <section className="panel settings-panel">
+              <PanelTitle icon={<Power size={16} />} title="General" />
+              <Toggle label="Start sharing when the app opens" description="Starts marketplace sharing once the hardware check has passed." value={draft.startSharingOnLaunch} onChange={(value) => setDraft({ ...draft, startSharingOnLaunch: value })} />
+              <Toggle label="Pause during fullscreen apps" description="Best effort, e.g. while gaming." value={draft.resources.pauseOnFullscreen} onChange={(value) => setResource({ pauseOnFullscreen: value })} />
+              <div className="panel-actions">
+                <button className="outline-button" type="button" onClick={onResetSetup}>Re-run setup wizard</button>
+              </div>
+            </section>
+
+            <section className="panel settings-panel">
+              <PanelTitle icon={<Thermometer size={16} />} title="Temperature limits" />
+              <RangeField label="Max GPU temperature" value={draft.resources.maxGpuTemp} min={65} max={90} suffix="°C" onChange={(value) => setResource({ maxGpuTemp: value })} />
+              <RangeField label="Max CPU temperature" value={draft.resources.maxCpuTemp} min={70} max={100} suffix="°C" onChange={(value) => setResource({ maxCpuTemp: value })} />
+              <p className="info-line">New jobs stop at the limit and resume 5°C below it.</p>
+            </section>
           </div>
-        </section>
+        </div>
 
-        <section className="panel settings-panel">
-          <PanelTitle icon={<Thermometer size={16} />} title="Temperature limits" />
-          <RangeField label="Max GPU temperature" value={draft.resources.maxGpuTemp} min={65} max={90} suffix="°C" onChange={(value) => setResource({ maxGpuTemp: value })} />
-          <RangeField label="Max CPU temperature" value={draft.resources.maxCpuTemp} min={70} max={100} suffix="°C" onChange={(value) => setResource({ maxCpuTemp: value })} />
-          <p className="settings-note">New jobs stop at the limit and resume 5°C below it.</p>
-        </section>
-
-        <SandboxPanel />
-
-        <SaladPanel status={salad} enabled={preferences.saladBackup} onToggle={onSaladToggle} />
-
-        <AutomationPanel rules={preferences.automation} activeRuleId={activeRuleId} onChange={onAutomationChange} />
-
-        <section className="panel settings-panel">
-          <PanelTitle icon={<ShieldCheck size={16} />} title="Hardware" detail={hardwareLabel} />
-          <div className="diagnostic-row"><span>CPU</span><strong>{hardware.cpuName}, {hardware.cpuCores} cores</strong></div>
-          <div className="diagnostic-row"><span>RAM</span><strong>{hardware.ramTotalGb} GB</strong></div>
-          <div className="diagnostic-row"><span>GPU</span><strong>{hardware.gpuName}, {hardware.gpuMemoryGb ?? "N/A"} GB</strong></div>
-          {!isNativeShell() && <p className="settings-note">Hardware verification runs inside the Volcore Host desktop app.</p>}
-          {isNativeShell() && hardwareCheck && hardwareCheck.status !== "verified" && <p className="warning-note"><AlertTriangle size={15} /> {sharingBlockReason(hardwareCheck)}</p>}
-          <div className="panel-actions">
-            <button className="outline-button" onClick={onReverifyHardware} disabled={verifyingHardware || !isNativeShell()}>
-              <RefreshCw size={14} className={verifyingHardware ? "spin" : ""} /> {verifyingHardware ? "Verifying…" : "Re-verify hardware"}
-            </button>
+        <div className="settings-group">
+          <h2 className="settings-group-title">Shortcuts & Automation</h2>
+          <div className="card-grid equal-grid">
+            <ShortcutsPanel shortcuts={preferences.shortcuts ?? DEFAULT_SHORTCUTS} onChange={onShortcutsChange} />
+            <AutomationPanel rules={preferences.automation} activeRuleId={activeRuleId} onChange={onAutomationChange} />
           </div>
-        </section>
+        </div>
 
-        <section className="panel settings-panel">
-          <PanelTitle icon={<Wifi size={16} />} title="Connection" detail={quarantined ? "Quarantined" : serverConnected ? "Online" : "Offline"} />
-          {quarantined && <p className="warning-note"><AlertTriangle size={15} /> This machine is quarantined by Volcore due to a sandbox integrity or tamper event. Reset the sandbox and contact support to clear quarantine.</p>}
-          {cfgErr && <p className="warning-note"><AlertTriangle size={15} /> {cfgErr}</p>}
-          <p className="settings-note">{serverConnected ? "Connected to the Volcore network." : "Not connected. Start sharing to connect this machine to Volcore."}</p>
-        </section>
-        <LinkPanel serverConnected={serverConnected} />
-        <InvitePanel serverConnected={serverConnected} />
+        <div className="settings-group">
+          <h2 className="settings-group-title">Execution & Backup</h2>
+          <div className="card-grid equal-grid">
+            <SandboxPanel />
+            <SaladPanel status={salad} enabled={preferences.saladBackup} onToggle={onSaladToggle} />
+          </div>
+        </div>
+
+        <div className="settings-group">
+          <h2 className="settings-group-title">System & Account</h2>
+          <div className="card-grid equal-grid">
+            <section className="panel settings-panel">
+              <PanelTitle icon={<ShieldCheck size={16} />} title="Hardware" detail={hardwareLabel} />
+              <div className="diagnostic-row"><span>CPU</span><strong>{hardware.cpuName}, {hardware.cpuCores} cores</strong></div>
+              <div className="diagnostic-row"><span>RAM</span><strong>{fmt1(hardware.ramTotalGb)} GB</strong></div>
+              <div className="diagnostic-row"><span>GPU</span><strong>{hardware.gpuName}, {hardware.gpuMemoryGb ? `${fmt1(hardware.gpuMemoryGb)} GB` : "N/A"}</strong></div>
+              {!isNativeShell() && <p className="settings-note">Hardware verification runs inside the Volcore Host desktop app.</p>}
+              {isNativeShell() && hardwareCheck && hardwareCheck.status !== "verified" && <p className="warning-note"><AlertTriangle size={15} /> {sharingBlockReason(hardwareCheck)}</p>}
+              <div className="panel-actions">
+                <button className="outline-button" onClick={onReverifyHardware} disabled={verifyingHardware || !isNativeShell()}>
+                  <RefreshCw size={14} className={verifyingHardware ? "spin" : ""} /> {verifyingHardware ? "Verifying…" : "Re-verify hardware"}
+                </button>
+              </div>
+            </section>
+
+            <section className="panel settings-panel">
+              <PanelTitle icon={<Wifi size={16} />} title="Connection" detail={quarantined ? "Quarantined" : serverConnected ? "Online" : "Offline"} />
+              {quarantined && <p className="warning-note"><AlertTriangle size={15} /> This machine is quarantined by Volcore due to a sandbox integrity or tamper event. Reset the sandbox and contact support to clear quarantine.</p>}
+              {cfgErr && <p className="warning-note"><AlertTriangle size={15} /> {cfgErr}</p>}
+              <p className="settings-note">{serverConnected ? "Connected to the Volcore network." : "Not connected. Start sharing to connect this machine to Volcore."}</p>
+            </section>
+
+            <LinkPanel serverConnected={serverConnected} />
+            <InvitePanel serverConnected={serverConnected} />
+          </div>
+        </div>
       </div>
     </div>
+  );
+}
+
+/** Keyboard shortcuts panel in Settings: click any binding to record a new key combination. */
+function ShortcutsPanel({ shortcuts, onChange }: { shortcuts: ShortcutMap; onChange: (next: ShortcutMap) => void }) {
+  const [recording, setRecording] = useState<ShortcutAction | null>(null);
+
+  useEffect(() => {
+    if (!recording) {
+      delete document.body.dataset.recordingShortcut;
+      return undefined;
+    }
+    document.body.dataset.recordingShortcut = "true";
+    const onKeyDown = (event: KeyboardEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === "Escape") {
+        setRecording(null);
+        return;
+      }
+      if (event.key === "Backspace" || event.key === "Delete") {
+        onChange({ ...shortcuts, [recording]: "" });
+        setRecording(null);
+        return;
+      }
+      const combo = comboFromEvent(event);
+      if (combo) {
+        onChange({ ...shortcuts, [recording]: combo });
+        setRecording(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      delete document.body.dataset.recordingShortcut;
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [recording, shortcuts, onChange]);
+
+  return (
+    <section className="panel settings-panel">
+      <PanelTitle icon={<Keyboard size={16} />} title="Keyboard shortcuts" detail="Click to rebind" />
+      <p className="settings-note">Launch local inference, start volunteering on the swarm, or toggle sharing with one keystroke. Click a binding and press a new key combination (Backspace clears, Esc cancels).</p>
+      <div className="shortcut-list">
+        {SHORTCUT_LABELS.map(({ action, label, description }) => (
+          <div className="shortcut-row" key={action}>
+            <span>
+              <strong>{label}</strong>
+              <small>{description}</small>
+            </span>
+            <button
+              type="button"
+              className={`shortcut-key-btn ${recording === action ? "recording" : ""}`}
+              onClick={() => setRecording(recording === action ? null : action)}
+            >
+              {recording === action ? "Press keys…" : shortcuts[action] || "Unbound"}
+            </button>
+          </div>
+        ))}
+      </div>
+      <div className="panel-actions">
+        <button type="button" className="outline-button" onClick={() => { setRecording(null); onChange(DEFAULT_SHORTCUTS); }}>
+          Reset defaults
+        </button>
+      </div>
+    </section>
   );
 }
 

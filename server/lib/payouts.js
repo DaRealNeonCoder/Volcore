@@ -16,7 +16,7 @@
 import crypto from 'node:crypto';
 
 export const CENTS_PER_MICRO = 10_000;      // ledger amounts are USD micro-units
-export const DEFAULT_MIN_PAYOUT_MICROS = 1_000_000; // $1.00
+export const DEFAULT_MIN_PAYOUT_MICROS = 25_000_000; // $25.00 (covers Stripe Express monthly/payout overhead)
 
 export class PayoutError extends Error {
   constructor(message, { retryable = false } = {}) {

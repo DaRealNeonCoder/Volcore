@@ -246,7 +246,7 @@ export function RenterCompute({ initialProviderId }: { initialProviderId?: strin
                 <StatusBadge status={job.status} />
                 <p className="text-xs text-[#666772]">{new Date(job.createdAt).toLocaleString()}</p>
               </div>
-              <p className="mt-3 break-all font-mono text-[11px] text-[#666772]">{job.id}</p>
+              <p className="mt-3 break-all font-mono text-xs text-[#666772]">{job.id}</p>
               <p className="mt-2 text-xs text-[#858691]">
                 {job.limits.cpusMilli / 1000} CPU · {job.limits.memoryMb} MB · up to {job.limits.timeoutSecs / 3600} h · network {job.network === "egress" ? "public" : "off"}
               </p>
@@ -259,9 +259,9 @@ export function RenterCompute({ initialProviderId }: { initialProviderId?: strin
               {job.result ? (
                 <details className="mt-3">
                   <summary className="cursor-pointer text-xs text-[var(--volcano-bright)]">Output (exit code {job.result.exitCode ?? "none"}{job.result.timedOut ? ", stopped at its time limit" : ""})</summary>
-                  <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap rounded-lg bg-black/40 p-3 font-mono text-[11px] leading-5 text-[#d7d9e0]">{job.result.stdout || "(no output)"}</pre>
-                  {job.result.stderr ? <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-black/40 p-3 font-mono text-[11px] leading-5 text-rose-200">{job.result.stderr}</pre> : null}
-                  {job.result.outputTruncated ? <p className="mt-2 text-[11px] text-[#666772]">Output was truncated.</p> : null}
+                  <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap rounded-lg bg-black/40 p-3 font-mono text-xs leading-5 text-[#d7d9e0]">{job.result.stdout || "(no output)"}</pre>
+                  {job.result.stderr ? <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-black/40 p-3 font-mono text-xs leading-5 text-rose-200">{job.result.stderr}</pre> : null}
+                  {job.result.outputTruncated ? <p className="mt-2 text-xs text-[#666772]">Output was truncated.</p> : null}
                 </details>
               ) : null}
               {job.outputs && job.outputs.length > 0 ? (
@@ -284,7 +284,7 @@ export function RenterCompute({ initialProviderId }: { initialProviderId?: strin
                 </div>
               ) : null}
               {job.result?.outputNotes && job.result.outputNotes.length > 0 ? (
-                <ul className="mt-2 grid gap-1 text-[11px] leading-5 text-[#666772]">
+                <ul className="mt-2 grid gap-1 text-xs leading-5 text-[#666772]">
                   {job.result.outputNotes.map((note) => <li key={note}>{note}</li>)}
                 </ul>
               ) : null}

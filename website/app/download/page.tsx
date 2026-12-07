@@ -20,7 +20,7 @@ export default function DownloadPage() {
               <div className="mb-10 flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-[var(--volcano)]">
                 <Monitor size={23} />
               </div>
-              <p className="text-[10px] uppercase tracking-[0.18em] text-white/60">Available now</p>
+              <p className="text-xs uppercase tracking-[0.18em] text-white/60">Available now</p>
               <h2 className="display-font mt-3 text-4xl font-medium leading-[1.03] text-white sm:text-5xl">Volcore Host for Windows</h2>
               <p className="mt-5 max-w-xl text-sm leading-6 text-white/70">
                 The desktop host gives you a clear view of your connected resources, active jobs, earnings, and sharing controls.
@@ -40,7 +40,7 @@ export default function DownloadPage() {
           </section>
 
           <section className="rounded-3xl border border-white/10 bg-[#15161d] p-7 sm:p-10">
-            <p className="text-[10px] uppercase tracking-[0.18em] text-[var(--volcano-bright)]">System details</p>
+            <p className="text-xs uppercase tracking-[0.18em] text-[var(--volcano-bright)]">System details</p>
             <h2 className="mt-3 text-2xl font-medium text-white">Ready for your Windows machine.</h2>
             <div className="mt-8 divide-y divide-white/10">
               <div className="flex items-start gap-3 py-4 first:pt-0">

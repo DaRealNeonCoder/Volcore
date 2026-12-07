@@ -91,19 +91,23 @@ impl Sampler {
             volcore_share(running, cores, ram_total, gpu_util);
 
         HostMetrics {
-            cpu_total: percent(cpu_total),
-            cpu_volcore,
-            ram_total: percent(ratio(ram_used as f32, ram_total as f32)),
-            ram_volcore,
-            gpu_total: gpu_util,
-            gpu_volcore,
-            gpu_memory: gpu.map(|g| percent(ratio(g.mem_used_mib, g.mem_total_mib))),
-            disk,
-            network,
-            gpu_temp: gpu.and_then(|g| g.temp),
-            cpu_temp,
+            cpu_total: round1(percent(cpu_total)),
+            cpu_volcore: round1(cpu_volcore),
+            ram_total: round1(percent(ratio(ram_used as f32, ram_total as f32))),
+            ram_volcore: round1(ram_volcore),
+            gpu_total: gpu_util.map(round1),
+            gpu_volcore: gpu_volcore.map(round1),
+            gpu_memory: gpu.map(|g| round1(percent(ratio(g.mem_used_mib, g.mem_total_mib)))),
+            disk: round1(disk),
+            network: round1(network),
+            gpu_temp: gpu.and_then(|g| g.temp).map(round1),
+            cpu_temp: cpu_temp.map(round1),
         }
     }
+}
+
+fn round1(value: f32) -> f32 {
+    if value.is_finite() { (value * 10.0).round() / 10.0 } else { 0.0 }
 }
 
 fn percent(value: f32) -> f32 {

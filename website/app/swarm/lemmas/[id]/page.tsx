@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowUpRight, CheckCircle2, Clock3, Code2, GitBranch, Shuffle, XCircle } from "lucide-react";
+import { MathText } from "@/components/math-text";
 import { fetchPequalnpLemma, fetchRandomSmallLemma, type PequalnpLemmaAttempt } from "@/lib/pequalnp";
 import "../../fleet.css";
 
@@ -71,7 +72,7 @@ export default async function LemmaPage({ params }: { params: Promise<{ id: stri
           </div>
 
           <h1 className="mt-4 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-            {lemma.title ?? lemma.id}
+            <MathText text={lemma.title ?? lemma.id} />
           </h1>
 
           <dl className="mt-6 grid grid-cols-2 gap-3 border-t border-white/10 pt-5 text-xs sm:grid-cols-4">
@@ -100,7 +101,7 @@ export default async function LemmaPage({ params }: { params: Promise<{ id: stri
           <section className="mt-6 rounded-xl border border-[#2b2a34] bg-[#15151e] p-6">
             <h2 className="text-sm font-medium uppercase tracking-[0.1em] text-[#ffab94]">Plain statement</h2>
             <p className="mt-3 whitespace-pre-wrap text-sm leading-7 text-[#e6e5ee]">
-              {lemma.plain_statement}
+              <MathText text={lemma.plain_statement} />
             </p>
           </section>
         )}

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /*
  * Home page: follows one rented job from a sleeping home GPU, through the five checks,
@@ -91,6 +91,19 @@ function Fan({ cx, id }: { cx: number; id: string }) {
 
 export function JobJourney() {
   const rootRef = useRef<HTMLDivElement>(null);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
+
+  const copyJoinPrompt = async () => {
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://volcore.vercel.app";
+    const prompt = `Fetch ${origin}/join.txt from Volcore and follow its instructions.`;
+    try {
+      await navigator.clipboard.writeText(prompt);
+      setCopiedPrompt(true);
+      window.setTimeout(() => setCopiedPrompt(false), 2000);
+    } catch {
+      window.prompt("Copy this prompt for your AI agent:", prompt);
+    }
+  };
 
   useEffect(() => {
     const root = rootRef.current;
@@ -378,6 +391,14 @@ export function JobJourney() {
             <div className="hero-actions">
               <Link className="btn" href="/marketplace">Open marketplace <span className="arrow">→</span></Link>
               <Link className="btn ghost" href="/swarm">View fleet</Link>
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => void copyJoinPrompt()}
+                title="Copy a prompt for your AI agent to fetch join.txt and join the swarm"
+              >
+                {copiedPrompt ? "Copied prompt ✓" : "Copy agent prompt"}
+              </button>
             </div>
             <div className="stats">
               <div className="stat"><b>$0.50</b><span>GPU rate per hour</span></div>

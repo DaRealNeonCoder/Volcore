@@ -13,7 +13,7 @@ use std::{
         Arc, Mutex,
     },
 };
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::{process::Child, sync::oneshot};
 use worker::Swarm;
 
@@ -251,9 +251,17 @@ pub struct ChatMessage {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatRequest {
+    pub request_id: Option<String>,
     pub messages: Vec<ChatMessage>,
     pub temperature: Option<f32>,
     pub max_tokens: Option<u32>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ChatDeltaEvent {
+    request_id: String,
+    delta: String,
 }
 
 #[derive(Serialize)]
@@ -267,6 +275,7 @@ pub struct ChatResponse {
 
 #[tauri::command]
 pub async fn local_ai_chat(
+    app: AppHandle,
     state: State<'_, Arc<Worker>>,
     request: ChatRequest,
 ) -> std::result::Result<ChatResponse, String> {
@@ -283,38 +292,38 @@ pub async fn local_ai_chat(
             .clone()
             .ok_or("Inference endpoint is unavailable.")?
     };
+    let request_id = request
+        .request_id
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let messages: Vec<serde_json::Value> = request
         .messages
         .into_iter()
         .map(|m| serde_json::json!({ "role": m.role, "content": m.content }))
         .collect();
-    let payload = worker::chat(
+    let app_for_emit = app.clone();
+    let id_for_emit = request_id.clone();
+    let streamed = worker::chat_stream(
         &endpoint,
         serde_json::Value::Array(messages),
         request.temperature.unwrap_or(0.7),
         request.max_tokens.unwrap_or(1024),
+        move |delta| {
+            let _ = app_for_emit.emit(
+                "local-ai-chat-delta",
+                ChatDeltaEvent {
+                    request_id: id_for_emit.clone(),
+                    delta: delta.to_string(),
+                },
+            );
+        },
     )
     .await
     .map_err(|e| e.to_string())?;
-    let choice = &payload["choices"][0];
-    let text = choice["message"]["content"]
-        .as_str()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let reasoning = choice["message"]["reasoning_content"]
-        .as_str()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let content = match (text, reasoning) {
-        (Some(c), _) => c.to_string(),
-        (None, Some(r)) => format!("[Reasoning]\n{r}"),
-        (None, None) => return Err("Empty response from local model.".into()),
-    };
     Ok(ChatResponse {
-        content,
-        finish_reason: choice["finish_reason"].as_str().map(String::from),
-        prompt_tokens: payload["usage"]["prompt_tokens"].as_u64(),
-        completion_tokens: payload["usage"]["completion_tokens"].as_u64(),
+        content: streamed.content,
+        finish_reason: streamed.finish_reason,
+        prompt_tokens: streamed.prompt_tokens,
+        completion_tokens: streamed.completion_tokens,
     })
 }
 

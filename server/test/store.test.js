@@ -77,7 +77,7 @@ test('earnings are pending until paid out, and quarantine holds them until clear
   s.close();
 });
 
-test('payout runs skip batches under $1 unless forced, and dry runs record without moving money', async () => {
+test('payout runs skip batches under $25 unless forced, and dry runs record without moving money', async () => {
   const s = openStore(':memory:');
   s.payouts.add({ jobId: 'd1', providerId: 'p1', amountMicros: 500000, held: false, now: 1 });
   const dry = new DryRunProcessor();
@@ -97,7 +97,7 @@ test('payout runs skip batches under $1 unless forced, and dry runs record witho
 test('stripe transfers use the batch id as the idempotency key, and an unknown outcome is retried with the same key', async () => {
   const s = openStore(':memory:');
   s.providers.put({ id: 'p1', tokenHash: 'x', stripeAccountId: 'acct_1' });
-  s.payouts.add({ jobId: 'w1', providerId: 'p1', amountMicros: 2_500_000, held: false, now: 1 });
+  s.payouts.add({ jobId: 'w1', providerId: 'p1', amountMicros: 25_500_000, held: false, now: 1 });
   const calls = [];
   const flaky = async (url, init) => {
     calls.push({ url, init });
@@ -108,7 +108,7 @@ test('stripe transfers use the batch id as the idempotency key, and an unknown o
 
   const [first] = await runPayouts(s, processor);
   assert.equal(first.status, 'retry_pending');
-  assert.equal(s.payouts.summaryFor('p1').batched, 2.5, 'still batched: not lost, not paid twice');
+  assert.equal(s.payouts.summaryFor('p1').batched, 25.5, 'still batched: not lost, not paid twice');
   assert.equal(s.payouts.summaryFor('p1').pending, 0);
 
   const [second] = await runPayouts(s, processor);
@@ -118,23 +118,23 @@ test('stripe transfers use the batch id as the idempotency key, and an unknown o
   assert.equal(calls[0].init.headers['idempotency-key'], first.batchId);
   assert.equal(calls[1].init.headers['idempotency-key'], first.batchId);
   const body = new URLSearchParams(calls[1].init.body);
-  assert.equal(body.get('amount'), '250', 'amount is sent in cents');
+  assert.equal(body.get('amount'), '2550', 'amount is sent in cents');
   assert.equal(body.get('destination'), 'acct_1');
-  assert.equal(s.payouts.summaryFor('p1').paid, 2.5);
+  assert.equal(s.payouts.summaryFor('p1').paid, 25.5);
   s.close();
 });
 
 test('a refused transfer fails its batch and returns the earnings to pending', async () => {
   const s = openStore(':memory:');
   s.providers.put({ id: 'p2', tokenHash: 'x', stripeAccountId: 'acct_2' });
-  s.payouts.add({ jobId: 'x1', providerId: 'p2', amountMicros: 3_000_000, held: false, now: 1 });
+  s.payouts.add({ jobId: 'x1', providerId: 'p2', amountMicros: 30_000_000, held: false, now: 1 });
   const refuse = async () => ({ ok: false, status: 400, json: async () => ({ error: { message: 'No such destination' } }) });
   const processor = createPayoutProcessor({ mode: 'stripe_connect', stripeSecretKey: 'sk_test_example', fetchImpl: refuse });
   const [result] = await runPayouts(s, processor);
   assert.equal(result.status, 'failed');
   assert.match(result.error, /No such destination/);
   const sum = s.payouts.summaryFor('p2');
-  assert.equal(sum.pending, 3, 'the earnings are owed again');
+  assert.equal(sum.pending, 30, 'the earnings are owed again');
   assert.equal(sum.batched, 0);
   s.close();
 });

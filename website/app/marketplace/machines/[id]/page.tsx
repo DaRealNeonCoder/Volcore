@@ -18,14 +18,15 @@ export default async function MachinePage({ params }: { params: Promise<{ id: st
   const isGpu = Boolean(host?.hardware?.gpuName && host.hardware.gpuName !== "No GPU detected");
   const rate = host?.rates ? (isGpu ? host.rates.gpuPerHour : host.rates.cpuPerHour) : null;
   const hardware = host?.hardware;
+  const round1 = (n: number) => Math.round(n * 10) / 10;
   const specs: [string, string][] = host
     ? [
         ["Processor", hardware?.cpuName ?? "Not reported"],
         ["Cores", hardware?.cpuCores ? `${hardware.cpuCores}` : "Not reported"],
-        ["System memory", hardware?.ramTotalGb ? `${hardware.ramTotalGb} GB` : "Not reported"],
+        ["System memory", hardware?.ramTotalGb ? `${round1(hardware.ramTotalGb)} GB` : "Not reported"],
         ["Storage", hardware?.storageTotalGb ? `${Math.round(hardware.storageTotalGb)} GB` : "Not reported"],
         ["Graphics", isGpu ? hardware?.gpuName ?? "Not reported" : "No GPU"],
-        ["GPU memory", hardware?.gpuMemoryGb ? `${hardware.gpuMemoryGb} GB` : "Not reported"],
+        ["GPU memory", hardware?.gpuMemoryGb ? `${round1(hardware.gpuMemoryGb)} GB` : "Not reported"],
         ["Operating system", hardware?.os ?? "Not reported"],
         ["GPU jobs", host.gpuAvailable ? "Available now" : "Not available"],
       ]
@@ -49,7 +50,7 @@ export default async function MachinePage({ params }: { params: Promise<{ id: st
                 </div>
                 <div className="mt-8 flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
                   <div>
-                    <p className="text-[10px] uppercase tracking-[0.18em] text-[var(--volcano-bright)]">{isGpu ? "GPU" : "CPU"} machine · live</p>
+                    <p className="text-xs uppercase tracking-[0.18em] text-[var(--volcano-bright)]">{isGpu ? "GPU" : "CPU"} machine · live</p>
                     <h1 className="display-font mt-2 text-4xl font-medium tracking-tight text-white sm:text-5xl">{hostTitle(host)}</h1>
                     <p className="mt-3 text-xs text-[#777984]">Machine {host.id}</p>
                   </div>
@@ -61,7 +62,7 @@ export default async function MachinePage({ params }: { params: Promise<{ id: st
                 <div className="mt-8 grid gap-3 sm:grid-cols-2">
                   {specs.map(([label, value]) => (
                     <div key={label} className="rounded-xl border border-white/10 bg-[#1b1c24] px-4 py-3">
-                      <span className="block text-[11px] text-[#6f707b]">{label}</span>
+                      <span className="block text-xs text-[#6f707b]">{label}</span>
                       <span className="mt-1 block text-sm text-[#e1e1e5]">{value}</span>
                     </div>
                   ))}
@@ -69,7 +70,7 @@ export default async function MachinePage({ params }: { params: Promise<{ id: st
               </section>
 
               <aside className="h-fit rounded-3xl border border-white/10 bg-[#15161d] p-6 lg:sticky lg:top-8">
-                <p className="text-[10px] uppercase tracking-[0.16em] text-[var(--volcano-bright)]">Status</p>
+                <p className="text-xs uppercase tracking-[0.16em] text-[var(--volcano-bright)]">Status</p>
                 <p className="mt-3 flex items-center gap-2 text-lg font-medium text-white">
                   {host.status === "offline" ? null : <Check size={16} className="text-emerald-400" aria-hidden />}
                   {HOST_STATUS_LABEL[host.status]}

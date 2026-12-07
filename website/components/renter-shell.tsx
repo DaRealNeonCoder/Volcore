@@ -32,14 +32,14 @@ export function RenterShell({ current, title, children }: { current: string; tit
     <main className="min-h-screen bg-[#0c0d12] px-6 pb-20 pt-32 sm:px-10 lg:px-12">
       <div className="mx-auto max-w-[1240px]">
         <div className="border-b border-white/10 pb-8">
-          <p className="text-[10px] uppercase tracking-[0.18em] text-[var(--volcano-bright)]">Your workspace</p>
-          <h1 className="display-font mt-3 text-5xl font-medium text-white">{title}</h1>
+          <p className="text-xs uppercase tracking-[0.18em] text-[var(--volcano-bright)]">Your workspace</p>
+          <h1 className="display-font mt-3 text-4xl font-medium sm:text-5xl text-white">{title}</h1>
         </div>
         <div className="mt-8 grid gap-6 lg:grid-cols-[210px_1fr]">
           <nav aria-label="Workspace" className="h-fit rounded-2xl border border-white/10 bg-[#15161d] p-2">
             {navGroups.map((group) => (
               <div key={group.label} className="mb-2 last:mb-0">
-                <p className="px-3 pb-1 pt-2 text-[10px] uppercase tracking-[0.16em] text-[#5f606b]">{group.label}</p>
+                <p className="px-3 pb-1 pt-2 text-xs uppercase tracking-[0.16em] text-[#5f606b]">{group.label}</p>
                 {group.items.map((item) => (
                   <Link
                     key={item.href}
@@ -66,7 +66,7 @@ export function Stat({ label, value, hint }: { label: string; value: string; hin
     <div className="rounded-2xl border border-white/10 bg-[#15161d] p-5">
       <p className="text-xs text-[#777984]">{label}</p>
       <p className="mt-3 text-3xl font-medium text-white">{value}</p>
-      {hint ? <p className="mt-1 text-[11px] text-[#666772]">{hint}</p> : null}
+      {hint ? <p className="mt-1 text-xs text-[#666772]">{hint}</p> : null}
     </div>
   );
 }

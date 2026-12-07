@@ -65,6 +65,12 @@ body {
   select {
     font: inherit;
   }
+
+  input[type="range"],
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--volcano);
+  }
 }
 
 ::selection {

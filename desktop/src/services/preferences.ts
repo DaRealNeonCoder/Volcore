@@ -1,4 +1,5 @@
 import type { PersistedPreferences, ResourceConfig } from "../types";
+import { sanitizeShortcuts } from "./shortcuts";
 
 const storageKey = "volcore-host-preferences";
 
@@ -37,6 +38,7 @@ function mergePreferences(
     hardwareFingerprint,
     resources: sanitizeResources(stored.resources, fallback.resources),
     automation: Array.isArray(stored.automation) ? stored.automation : fallback.automation,
+    shortcuts: sanitizeShortcuts(stored.shortcuts),
   };
 }
 

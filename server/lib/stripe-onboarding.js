@@ -1,10 +1,12 @@
 // Stripe Connect onboarding for providers. A host needs a connected (Express)
 // account before a payout transfer can reach it. This module creates that
-// account, returns a hosted onboarding link, and reads whether payouts are
-// enabled. It only runs when VOLCORE_PAYOUT_MODE=stripe_connect.
+// account via Stripe Accounts v2, returns a hosted onboarding link, and reads
+// whether payouts are enabled. It only runs when VOLCORE_PAYOUT_MODE=stripe_connect.
 //
 // The account is created with an idempotency key derived from the provider id,
 // so a retry after a lost response cannot create a second account.
+
+const STRIPE_V2_VERSION = '2026-11-18.endive';
 
 export class OnboardingError extends Error {
   constructor(message) {
@@ -13,10 +15,14 @@ export class OnboardingError extends Error {
   }
 }
 
-async function callStripe(fetchImpl, { secretKey, apiBase, method, path, params, idempotencyKey, timeoutMs = 15_000 }) {
+async function callStripe(fetchImpl, { secretKey, apiBase, method, path, params, json, idempotencyKey, timeoutMs = 15_000 }) {
   const headers = { authorization: `Bearer ${secretKey}` };
   let body;
-  if (params) {
+  if (json !== undefined) {
+    headers['content-type'] = 'application/json';
+    headers['stripe-version'] = STRIPE_V2_VERSION;
+    body = JSON.stringify(json);
+  } else if (params) {
     headers['content-type'] = 'application/x-www-form-urlencoded';
     body = params.toString();
   }
@@ -50,18 +56,38 @@ export async function accountReadiness({ secretKey, fetchImpl = globalThis.fetch
  */
 export async function startOnboarding({
   secretKey, fetchImpl = globalThis.fetch, apiBase = 'https://api.stripe.com',
-  providerId, accountId = null, returnUrl, refreshUrl, country = 'US',
+  providerId, accountId = null, returnUrl, refreshUrl, country = 'US', contactEmail = null,
 }) {
   let id = accountId;
   if (!id) {
-    const params = new URLSearchParams({
-      type: 'express',
-      country,
-      'capabilities[transfers][requested]': 'true',
-    });
-    params.set('metadata[provider_id]', providerId);
+    const safeHandle = String(providerId).replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 40) || 'host';
     const created = await callStripe(fetchImpl, {
-      secretKey, apiBase, method: 'POST', path: '/v1/accounts', params,
+      secretKey,
+      apiBase,
+      method: 'POST',
+      path: '/v2/core/accounts',
+      json: {
+        contact_email: contactEmail || `${safeHandle}@hosts.volcore.app`,
+        display_name: `Volcore Host ${safeHandle}`,
+        identity: { country },
+        dashboard: 'express',
+        defaults: {
+          responsibilities: {
+            fees_collector: 'application',
+            losses_collector: 'application',
+          },
+        },
+        configuration: {
+          recipient: {
+            capabilities: {
+              stripe_balance: {
+                stripe_transfers: { requested: true },
+              },
+            },
+          },
+        },
+        metadata: { provider_id: providerId },
+      },
       idempotencyKey: `acct-${providerId}`,
     });
     if (typeof created.id !== 'string') throw new OnboardingError('payment provider returned no account');

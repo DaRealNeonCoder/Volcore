@@ -57,9 +57,10 @@ function ProviderToListing(provider: any): ProviderListing | null {
   const isGpu = hardware.gpuName && hardware.gpuName !== "No GPU detected";
   const category = isGpu ? "GPU" : "CPU";
   const chip = isGpu ? hardware.gpuName : hardware.cpuName;
-  const vram = hardware.gpuMemoryGb ? `${hardware.gpuMemoryGb} GB` : undefined;
+  const round1 = (n: number) => Math.round(n * 10) / 10;
+  const vram = Number.isFinite(hardware.gpuMemoryGb) && hardware.gpuMemoryGb > 0 ? `${round1(hardware.gpuMemoryGb)} GB` : undefined;
   const cores = hardware.cpuCores ? `${hardware.cpuCores} cores` : undefined;
-  const ram = Number.isFinite(hardware.ramTotalGb) ? `${hardware.ramTotalGb} GB` : "—";
+  const ram = Number.isFinite(hardware.ramTotalGb) ? `${round1(hardware.ramTotalGb)} GB` : "—";
   const storage = Number.isFinite(hardware.storageTotalGb) ? `${Math.round(hardware.storageTotalGb)} GB` : "—";
   
   // Per runtime hour, at the rate the server bills: GPU hosts at the GPU rate, others at the CPU rate.

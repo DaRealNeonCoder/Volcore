@@ -26,7 +26,7 @@ export default async function SettingsPage() {
             <div>
               <dt className="text-xs text-[#666772]">Account ID</dt>
               <dd className="mt-1 break-all font-mono text-xs text-[#b8b8c2]">{account.id}</dd>
-              <dd className="mt-1 text-[11px] text-[#666772]">Give this to Volcore support when credits need to be added.</dd>
+              <dd className="mt-1 text-xs text-[#666772]">Give this to Volcore support when credits need to be added.</dd>
             </div>
             <div>
               <dt className="text-xs text-[#666772]">Sign-in</dt>

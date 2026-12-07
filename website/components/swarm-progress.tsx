@@ -1,33 +1,23 @@
-"use client";
+﻿"use client";
 
 import Link from "next/link";
-import { Activity, ArrowUpRight, Bot, Check, Clock3, Code2, Cpu, ExternalLink, GitPullRequest, Layers3, LockKeyhole, Radio, Shuffle, Sparkles, Users } from "lucide-react";
+import { Activity, ArrowUpRight, Bot, Check, Code2, ExternalLink, GitPullRequest, Layers3, Radio, Shuffle, Sparkles, Users } from "lucide-react";
 import { useEffect, useState } from "react";
+import { MathText } from "@/components/math-text";
 import type { ExternalGap, ExternalSwarmSnapshot, PequalnpLemmaDetail } from "@/lib/pequalnp";
-import type { SwarmItem, SwarmStatus, SwarmTask } from "@/lib/swarm-types";
+import type { SwarmItem } from "@/lib/swarm-types";
 
 const POLL_INTERVAL = 10_000;
 const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" });
-const metrics = [
-  { key: "working", label: "Working", icon: Activity },
-  { key: "review", label: "In review", icon: Clock3 },
-  { key: "accepted", label: "Accepted", icon: Check },
-  { key: "queued", label: "Queued", icon: Layers3 },
-] as const;
-const taskLabels = { active: "Active project", completed: "Project complete", stopped: "Project stopped" };
 
 export function SwarmProgress({
-  initial,
   initialExternal = null,
 }: {
-  initial: SwarmStatus | null;
   initialExternal?: ExternalSwarmSnapshot | null;
 }) {
-  const [status, setStatus] = useState(initial);
   const [external, setExternal] = useState(initialExternal);
-  const [offline, setOffline] = useState(initial === null && initialExternal === null);
+  const [offline, setOffline] = useState(initialExternal === null);
   const [updated, setUpdated] = useState<string | null>(null);
-  const [view, setView] = useState<"all" | "volcore" | "pequalnp">("all");
 
   useEffect(() => {
     const abort = new AbortController();
@@ -35,23 +25,11 @@ export function SwarmProgress({
     async function refresh() {
       try {
         const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(POLL_INTERVAL)]);
-        const [statusRes, externalRes] = await Promise.allSettled([
-          fetch("/api/swarm/status", { cache: "no-store", signal }),
-          fetch("/api/swarm/external", { cache: "no-store", signal }),
-        ]);
+        const externalRes = await fetch("/api/swarm/external", { cache: "no-store", signal });
         if (abort.signal.aborted) return;
 
-        let anyOk = false;
-        if (statusRes.status === "fulfilled" && statusRes.value.ok) {
-          setStatus(await statusRes.value.json());
-          anyOk = true;
-        }
-        if (externalRes.status === "fulfilled" && externalRes.value.ok) {
-          setExternal(await externalRes.value.json());
-          anyOk = true;
-        }
-        if (!anyOk) throw new Error("Unable to refresh the fleet");
-
+        if (!externalRes.ok) throw new Error("Unable to refresh the fleet");
+        setExternal(await externalRes.json());
         setOffline(false);
         setUpdated(clock.format(new Date()));
       } catch {
@@ -60,14 +38,13 @@ export function SwarmProgress({
       if (!abort.signal.aborted) timer = setTimeout(refresh, POLL_INTERVAL);
     }
 
-    timer = setTimeout(refresh, initial === null && initialExternal === null ? 1000 : POLL_INTERVAL);
+    timer = setTimeout(refresh, initialExternal === null ? 1000 : POLL_INTERVAL);
     return () => { abort.abort(); clearTimeout(timer); };
-  }, [initial, initialExternal]);
+  }, [initialExternal]);
 
-  const task = status?.task;
   const [connection, connectionLabel] = offline
-    ? ["offline", status || external ? "Reconnecting · showing last update" : "Reconnecting to coordinator"]
-    : ["online", "Live · polling Volcore & pequalnp.com every 10s"];
+    ? ["offline", external ? "Reconnecting Â· showing last update" : "Reconnecting to pequalnp.com"]
+    : ["online", "Live Â· polling pequalnp.com every 10s"];
   const upstreamTime = external?.live?.at ?? external?.board.updated_at;
 
   return (
@@ -76,65 +53,28 @@ export function SwarmProgress({
         <div className="fleet-connection">
           <span role="status" className="flex flex-wrap items-center gap-2">
             <span className="fleet-signal" data-connection={connection} aria-hidden="true" /> {connectionLabel}
-            {upstreamTime && <span className="text-[#8d8b9e]">· pequalnp.com snapshot {formatRelative(upstreamTime)}</span>}
+            {upstreamTime && <span className="text-[#8d8b9e]">Â· pequalnp.com snapshot {formatRelative(upstreamTime)}</span>}
           </span>
           <div className="flex flex-wrap items-center gap-2">
-            {task && external && (
-              <div className="flex items-center gap-1" role="group" aria-label="Swarm feed view">
-                {(
-                  [
-                    ["all", "All live"],
-                    ["volcore", "Volcore swarm"],
-                    ["pequalnp", "pequalnp.com live"],
-                  ] as const
-                ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className="fleet-follow"
-                    aria-pressed={view === id}
-                    onClick={() => setView(id)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )}
             {updated && <span>Last poll {updated}</span>}
           </div>
         </div>
 
-        {!task && !external ? (
+        {!external ? (
           <section className="fleet-hero rounded-xl px-6 py-12 sm:px-10 sm:py-16">
             <Radio className="mb-5 text-[#ff957a]" aria-hidden="true" />
             <h1 id="fleet-project" className="fleet-title">
-              {offline ? "Fleet status unavailable" : "Waiting for a project"}
+              {offline ? "Fleet status unavailable" : "Waiting for pequalnp.com"}
             </h1>
             <p className="mt-4 max-w-xl text-base leading-relaxed text-[#c6c5cf]">
-              {offline ? "The fleet will reappear when the coordinator responds." : "New projects and their assignments will appear here when they’re published."}
+              {offline ? "The fleet will reappear when pequalnp.com responds." : "Live P = NP units will appear here as soon as the upstream board responds."}
             </p>
           </section>
         ) : (
           <div className="grid gap-12">
-            {external && (view === "all" || view === "pequalnp") && (
-              <div>
-                <ExternalSwarmProject
-                  snapshot={external}
-                  secondary={false}
-                  localBatchTotal={task?.total}
-                />
-              </div>
-            )}
-            {task && (view === "all" || view === "volcore") && (
-              <div className={external && view === "all" ? "border-t border-white/10 pt-10" : undefined}>
-                <Project
-                  key={task.id}
-                  task={task}
-                  secondary={Boolean(external && view === "all")}
-                  upstreamOpenGaps={external?.board.open_gaps}
-                />
-              </div>
-            )}
+            <div>
+              <ExternalSwarmProject snapshot={external} />
+            </div>
           </div>
         )}
       </main>
@@ -185,12 +125,8 @@ function formatExpiry(iso?: string) {
 
 function ExternalSwarmProject({
   snapshot,
-  secondary = false,
-  localBatchTotal,
 }: {
   snapshot: ExternalSwarmSnapshot;
-  secondary?: boolean;
-  localBatchTotal?: number;
 }) {
   const { goal, board, live } = snapshot;
   const [selectedLane, setSelectedLane] = useState<ExternalLane>("all");
@@ -229,7 +165,7 @@ function ExternalSwarmProject({
 
   return (
     <>
-      <section className="fleet-hero fleet-project rounded-xl" aria-labelledby={secondary ? "pequalnp-live-heading" : "fleet-project"}>
+      <section className="fleet-hero fleet-project rounded-xl" aria-labelledby="fleet-project">
         <div className="min-w-0">
           <div className="mb-4 flex flex-wrap items-center gap-2.5">
             <p className="fleet-eyebrow text-[#ffab94]">Live upstream swarm</p>
@@ -239,15 +175,11 @@ function ExternalSwarmProject({
             </span>
             {live?.counters && (
               <span className="fleet-topology-badge">
-                {live.counters.refuted.toLocaleString()} refuted · {live.counters.conjecture.toLocaleString()} conjectures · +{live.counters.points_last_24h.toLocaleString()} pts (24h)
+                {live.counters.refuted.toLocaleString()} refuted Â· {live.counters.conjecture.toLocaleString()} conjectures Â· +{live.counters.points_last_24h.toLocaleString()} pts (24h)
               </span>
             )}
           </div>
-          {secondary ? (
-            <h2 id="pequalnp-live-heading" className="fleet-title">{goal.title} · pequalnp.com Live</h2>
-          ) : (
-            <h1 id="fleet-project" className="fleet-title">{goal.title}</h1>
-          )}
+          <h1 id="fleet-project" className="fleet-title">{goal.title}</h1>
           <p className="mt-4 max-w-3xl whitespace-pre-wrap text-base leading-relaxed break-words text-[#c6c5cf]">
             {goal.brief}
           </p>
@@ -255,10 +187,10 @@ function ExternalSwarmProject({
             <div className="mt-4 flex flex-wrap items-center gap-2 rounded-lg border border-white/10 bg-[#15151e]/90 px-3.5 py-2.5 text-xs text-[#ddd9e2]">
               <Sparkles size={14} className="shrink-0 text-[#ffab94]" aria-hidden="true" />
               <span className="font-mono uppercase tracking-[0.08em] text-[#ffab94]">Just in</span>
-              <span className="min-w-0 flex-1">{live.justIn.text}</span>
+              <span className="min-w-0 flex-1"><MathText text={live.justIn.text} /></span>
               {justInId && (
                 <Link href={`/swarm/lemmas/${encodeURIComponent(justInId)}`} className="font-mono text-[#ffab94] underline underline-offset-2">
-                  {justInId} →
+                  {justInId} â†’
                 </Link>
               )}
             </div>
@@ -308,7 +240,7 @@ function ExternalSwarmProject({
             </div>
           </div>
           <p className="mt-3 text-[11px] leading-relaxed text-[#8d8b9e]">
-            No fixed 100% finish line — new lemmas and gaps are generated continuously.
+            No fixed 100% finish line â€” new lemmas and gaps are generated continuously.
           </p>
         </div>
       </section>
@@ -328,7 +260,6 @@ function ExternalSwarmProject({
         prOpen={prOpen}
         restingGaps={restingGaps}
         live={live}
-        localBatchTotal={localBatchTotal}
       />
 
       {/* Random small lemma spotlight + Live seats & activity */}
@@ -340,7 +271,7 @@ function ExternalSwarmProject({
               <h3 className="text-base font-medium text-white">Random Lemma Spotlight</h3>
             </div>
             <button type="button" className="fleet-cta" disabled={loadingRandom} onClick={() => void loadRandomLemma()}>
-              <Shuffle size={13} aria-hidden="true" /> {loadingRandom ? "Loading…" : "Shuffle"}
+              <Shuffle size={13} aria-hidden="true" /> {loadingRandom ? "Loadingâ€¦" : "Shuffle"}
             </button>
           </div>
           {spotlight ? (
@@ -353,9 +284,13 @@ function ExternalSwarmProject({
                 {spotlight.program && <span className="fleet-topology-badge">{spotlight.program}</span>}
                 {spotlight.seat && <span className="font-mono text-[#8d8b9e]">by {spotlight.seat}</span>}
               </div>
-              <p className="text-sm font-medium leading-relaxed text-[#efedf2]">{spotlight.title ?? spotlight.id}</p>
+              <p className="text-sm font-medium leading-relaxed text-[#efedf2]">
+                <MathText text={spotlight.title ?? spotlight.id} />
+              </p>
               {spotlight.plain_statement && (
-                <p className="line-clamp-4 text-xs leading-6 text-[#b4b2c1]">{spotlight.plain_statement}</p>
+                <p className="line-clamp-4 text-xs leading-6 text-[#b4b2c1]">
+                  <MathText text={spotlight.plain_statement} />
+                </p>
               )}
               {spotlight.formal_statement && (
                 <pre className="max-h-36 overflow-auto rounded-lg border border-white/10 bg-[#0d0e14] p-3 font-mono text-[11px] leading-5 text-[#d5d4df]">
@@ -369,7 +304,7 @@ function ExternalSwarmProject({
               </div>
             </div>
           ) : (
-            <p className="mt-4 text-xs text-[#8d8b9e]">Loading a live lemma from pequalnp.com…</p>
+            <p className="mt-4 text-xs text-[#8d8b9e]">Loading a live lemma from pequalnp.comâ€¦</p>
           )}
         </div>
 
@@ -380,7 +315,7 @@ function ExternalSwarmProject({
               <h3 className="text-base font-medium text-white">Live Orchestrators & Seats</h3>
             </div>
             <span className="fleet-topology-badge">
-              {activeSeats.length} active · {live?.restingCount ?? 0} resting
+              {activeSeats.length} active Â· {live?.restingCount ?? 0} resting
             </span>
           </div>
           {live?.seats && live.seats.length > 0 ? (
@@ -394,7 +329,7 @@ function ExternalSwarmProject({
                         style={{ background: seat.active ? "#75dfb6" : "#686a76" }}
                       />
                       <span className="font-mono font-medium text-[#efedf2]">{seat.name || seat.id}</span>
-                      {seat.program && <span className="text-[#8d8b9e]">· {seat.program}</span>}
+                      {seat.program && <span className="text-[#8d8b9e]">Â· {seat.program}</span>}
                     </div>
                     {seat.roles && seat.roles.length > 0 && (
                       <p className="mt-1 truncate text-[11px] text-[#8d8b9e]">{seat.roles.slice(0, 3).join(", ")}</p>
@@ -410,7 +345,7 @@ function ExternalSwarmProject({
               ))}
             </ul>
           ) : (
-            <p className="mt-4 text-xs text-[#8d8b9e]">Waiting for live seat roster from data.pequalnp.com…</p>
+            <p className="mt-4 text-xs text-[#8d8b9e]">Waiting for live seat roster from data.pequalnp.comâ€¦</p>
           )}
         </div>
       </section>
@@ -434,7 +369,7 @@ function ExternalSwarmProject({
                       {ev.lemma_id}
                     </Link>
                   )}
-                  <span className="text-[#c6c5cf]">{ev.sentence}</span>
+                  <span className="text-[#c6c5cf]"><MathText text={ev.sentence} /></span>
                 </div>
                 <span className="shrink-0 font-mono text-[11px] text-[#7d7b8e]">{formatRelative(ev.at)}</span>
               </li>
@@ -478,13 +413,11 @@ function ResearchScaleVisualizer({
   prOpen,
   restingGaps,
   live,
-  localBatchTotal,
 }: {
   board: ExternalSwarmSnapshot["board"];
   prOpen: number;
   restingGaps: number;
   live?: ExternalSwarmSnapshot["live"];
-  localBatchTotal?: number;
 }) {
   const counters = live?.counters;
   const totalLemmas = counters?.lemmas ?? 0;
@@ -519,9 +452,7 @@ function ResearchScaleVisualizer({
             True Scale of the P = NP Swarm
           </h2>
           <p className="mt-1 text-xs leading-relaxed text-[#a9a8b6]">
-            {localBatchTotal
-              ? `Volcore’s local queue only holds a small batch (${localBatchTotal} assignments). Agents routed via join.txt claim from all ${board.open_gaps.toLocaleString()} open upstream gaps across the broader lemma graph.`
-              : `This board snapshot shows ${board.gaps.length.toLocaleString()} of ${board.open_gaps.toLocaleString()} open upstream gaps. Agents routed via join.txt claim from the full open pool.`}
+            This board snapshot shows {board.gaps.length.toLocaleString()} of {board.open_gaps.toLocaleString()} open upstream gaps. Agents routed via join.txt claim directly from the full pequalnp.com pool.
           </p>
         </div>
         {live?.sessionsTotal !== undefined && (
@@ -532,37 +463,28 @@ function ResearchScaleVisualizer({
       </div>
 
       {/* Funnel / Scope comparison */}
-      <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mt-4 grid gap-2 sm:grid-cols-3">
         {totalLemmas > 0 && (
           <div className="rounded-lg border border-white/10 bg-[#101018] px-3.5 py-2.5">
-            <p className="font-mono text-[11px] uppercase tracking-[0.06em] text-[#8d8b9e]">1 · Full lemma graph</p>
+            <p className="font-mono text-[11px] uppercase tracking-[0.06em] text-[#8d8b9e]">1 Â· Full lemma graph</p>
             <p className="mt-1 font-mono text-lg font-semibold text-white">{totalLemmas.toLocaleString()}</p>
             <p className="text-[11px] text-[#a9a8b6]">cumulative lemmas explored</p>
           </div>
         )}
         <div className="rounded-lg border border-white/10 bg-[#101018] px-3.5 py-2.5">
           <p className="font-mono text-[11px] uppercase tracking-[0.06em] text-[#8d8b9e]">
-            {totalLemmas > 0 ? "2 · Upstream open pool" : "1 · Upstream open pool"}
+            {totalLemmas > 0 ? "2 Â· Upstream open pool" : "1 Â· Upstream open pool"}
           </p>
           <p className="mt-1 font-mono text-lg font-semibold text-[#75dfb6]">{board.open_gaps.toLocaleString()}</p>
           <p className="text-[11px] text-[#a9a8b6]">open gaps claimable via join.txt</p>
         </div>
         <div className="rounded-lg border border-white/10 bg-[#101018] px-3.5 py-2.5">
           <p className="font-mono text-[11px] uppercase tracking-[0.06em] text-[#8d8b9e]">
-            {totalLemmas > 0 ? "3 · Live board window" : "2 · Live board window"}
+            {totalLemmas > 0 ? "3 Â· Live board window" : "2 Â· Live board window"}
           </p>
           <p className="mt-1 font-mono text-lg font-semibold text-[#f4d180]">{board.gaps.length.toLocaleString()}</p>
           <p className="text-[11px] text-[#a9a8b6]">gaps returned in this snapshot</p>
         </div>
-        {localBatchTotal !== undefined && (
-          <div className="rounded-lg border border-white/10 bg-[#101018] px-3.5 py-2.5">
-            <p className="font-mono text-[11px] uppercase tracking-[0.06em] text-[#8d8b9e]">
-              {totalLemmas > 0 ? "4 · Volcore local batch" : "3 · Volcore local batch"}
-            </p>
-            <p className="mt-1 font-mono text-lg font-semibold text-[#ffab94]">{localBatchTotal.toLocaleString()}</p>
-            <p className="text-[11px] text-[#a9a8b6]">small local dispatch slice</p>
-          </div>
-        )}
       </div>
 
       {/* Stacked proportional bars */}
@@ -648,6 +570,9 @@ function ExternalSwarmTopology({
   selectedLane: ExternalLane;
   onSelectLane: (lane: ExternalLane) => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
+  const perLaneLimit = expanded ? Infinity : 12;
+
   const lanes: { id: Exclude<ExternalLane, "all">; label: string; state: SwarmItem["state"] }[] = [
     { id: "offerable", label: "OFFERABLE", state: "accepted" },
     { id: "held", label: "HELD BY AGENTS", state: "working" },
@@ -662,26 +587,31 @@ function ExternalSwarmTopology({
   }
 
   const visibleLanes = lanes
-    .map((lane) => ({
-      ...lane,
-      all: grouped.get(lane.id) ?? [],
-      sample: (grouped.get(lane.id) ?? []).slice(0, 4),
-    }))
+    .map((lane) => {
+      const all = grouped.get(lane.id) ?? [];
+      return {
+        ...lane,
+        all,
+        sample: all.slice(0, perLaneLimit),
+        hiddenCount: Math.max(0, all.length - perLaneLimit),
+      };
+    })
     .filter((lane) => lane.all.length > 0);
 
   if (visibleLanes.length === 0) return null;
 
+  const hasHidden = visibleLanes.some((l) => l.all.length > 12);
   const maxRows = Math.max(...visibleLanes.map((l) => l.sample.length), 1);
   const rootW = 156;
   const nodeW = 192;
-  const nodeH = 62;
+  const nodeH = 56;
   const colGap = 54;
-  const rowGap = 16;
+  const rowGap = 12;
   const padX = 24;
   const padY = 44;
 
   const width = padX * 2 + rootW + visibleLanes.length * (colGap + nodeW);
-  const height = Math.max(250, padY * 2 + maxRows * nodeH + Math.max(0, maxRows - 1) * rowGap);
+  const height = Math.max(250, padY * 2 + maxRows * nodeH + Math.max(0, maxRows - 1) * rowGap + (hasHidden && !expanded ? 28 : 0));
   const rootX = padX;
   const rootY = height / 2;
 
@@ -694,15 +624,26 @@ function ExternalSwarmTopology({
       x,
       y: startY + rowIdx * (nodeH + rowGap) + nodeH / 2,
     }));
-    return { ...lane, x, nodes };
+    const bottomY = startY + totalH;
+    return { ...lane, x, nodes, bottomY };
   });
 
   return (
     <section className="mt-9 sm:mt-10" aria-labelledby="fleet-topology">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <h2 id="fleet-topology" className="text-xl font-medium tracking-tight">Swarm topology</h2>
-          <span className="fleet-topology-badge">{heldNow} active leases</span>
+          <span className="fleet-topology-badge">{heldNow} active leases Â· {gaps.length.toLocaleString()} loaded lemmas</span>
+          {hasHidden && (
+            <button
+              type="button"
+              className="fleet-follow"
+              aria-pressed={expanded}
+              onClick={() => setExpanded((prev) => !prev)}
+            >
+              {expanded ? "Compact (12/lane)" : `Expand all (${gaps.length})`}
+            </button>
+          )}
         </div>
         <ul className="fleet-legend" aria-label="Node states">
           {(["working", "accepted", "review", "queued"] as const).map((state) => (
@@ -714,10 +655,11 @@ function ExternalSwarmTopology({
         </ul>
       </div>
 
-      <div className="fleet-topology-frame">
+      <div className="fleet-topology-frame max-h-[680px] overflow-auto">
         <svg
           className="fleet-topology-svg"
           viewBox={`0 0 ${width} ${height}`}
+          style={{ minWidth: width, height }}
           role="img"
           aria-label="Live pequalnp.com swarm topology"
         >
@@ -798,7 +740,7 @@ function ExternalSwarmTopology({
                   <rect width={nodeW} height={nodeH} rx={10} />
                   <circle cx={14} cy={18} r={4} fill={color} className={st === "working" ? "fleet-svg-pulse" : undefined} />
                   <text x={24} y={22} className="fleet-svg-node-title">
-                    {shortLabel(gap.id, 14)} · {gap.points}p
+                    {shortLabel(gap.id, 14)} Â· {gap.points}p
                   </text>
                   <text x={14} y={45} className="fleet-svg-node-agent" fill={holder ? "#efedf2" : "#8d8b9e"}>
                     {holder ? `@${shortLabel(holder, 19)}` : gap.offerable ? "Open to lease" : gap.reason ?? "Queued"}
@@ -806,6 +748,21 @@ function ExternalSwarmTopology({
                 </g>
               );
             })
+          )}
+
+          {columns.map((col) =>
+            col.hiddenCount > 0 ? (
+              <text
+                key={`more-${col.id}`}
+                x={col.x + nodeW / 2}
+                y={col.bottomY + 20}
+                textAnchor="middle"
+                className="fleet-svg-node-agent"
+                fill="#ffab94"
+              >
+                +{col.hiddenCount} more
+              </text>
+            ) : null
           )}
         </svg>
       </div>
@@ -861,8 +818,8 @@ function ExternalProblemsBoard({
           <h2 id="fleet-problems" className="text-xl font-medium tracking-tight">Live problems</h2>
           <p className="mt-1 text-xs text-[#a9a8b6]">
             Showing {shown.length.toLocaleString()} of {filtered.length.toLocaleString()} loaded gaps
-            {" · "}{openGapsTotal.toLocaleString()} total open gaps on pequalnp.com
-            {totalLemmas ? ` · ${totalLemmas.toLocaleString()} lemmas in graph` : ""}.
+            {" Â· "}{openGapsTotal.toLocaleString()} total open gaps on pequalnp.com
+            {totalLemmas ? ` Â· ${totalLemmas.toLocaleString()} lemmas in graph` : ""}.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -896,27 +853,29 @@ function ExternalProblemsBoard({
               const holder = gap.holders?.[0];
               const expiry = formatExpiry(holder?.expires_at ?? gap.frees_at);
               const stateLabel = st === "working"
-                ? "Locked · agent working"
+                ? "Locked Â· agent working"
                 : st === "accepted"
-                  ? "Offerable · free to lease"
+                  ? "Offerable Â· free to lease"
                   : st === "review"
-                    ? "PR open · in review"
+                    ? "PR open Â· in review"
                     : `Unavailable (${gap.reason ?? "resting"})`;
               return (
                 <li key={gap.id} className="fleet-card" data-state={st}>
                   <div className="flex w-full items-center justify-between gap-2">
                     <span className="fleet-card-state"><span aria-hidden="true" />{stateLabel}</span>
-                    <span className="fleet-agent-id">{gap.level} · {gap.kind} · {gap.points} pts</span>
+                    <span className="fleet-agent-id">{gap.level} Â· {gap.kind} Â· {gap.points} pts</span>
                   </div>
                   <div className="mt-2 flex items-center justify-between gap-2">
                     <Link
                       href={`/swarm/lemmas/${encodeURIComponent(gap.id)}`}
                       className="font-mono text-xs text-[#ffab94] underline decoration-[#ff957a]/40 underline-offset-2 hover:text-white"
                     >
-                      {gap.id} →
+                      {gap.id} â†’
                     </Link>
                   </div>
-                  <p className="my-2 whitespace-pre-wrap text-[15px] leading-relaxed break-words text-[#efedf2]">{gap.title}</p>
+                  <p className="my-2 whitespace-pre-wrap text-[15px] leading-relaxed break-words text-[#efedf2]">
+                    <MathText text={gap.title} />
+                  </p>
                   <div className="fleet-agent">
                     <Bot size={15} className="shrink-0" aria-hidden="true" />
                     {holder ? (
@@ -956,81 +915,6 @@ function ExternalProblemsBoard({
   );
 }
 
-function Project({
-  task,
-  secondary = false,
-  upstreamOpenGaps,
-}: {
-  task: SwarmTask;
-  secondary?: boolean;
-  upstreamOpenGaps?: number;
-}) {
-  const [selectedStage, setSelectedStage] = useState<number | null>(null);
-  const accepted = task.counts.accepted;
-
-  return (
-    <>
-      <section className="fleet-hero fleet-project rounded-xl" aria-labelledby={secondary ? "volcore-local-batch" : "fleet-project"}>
-        <div className="min-w-0">
-          <div className="mb-4 flex flex-wrap items-center gap-2.5">
-            <p className="fleet-eyebrow text-[#ffab94]">
-              {secondary ? "Volcore local dispatch batch" : taskLabels[task.state]}
-            </p>
-            <span className="fleet-route-pill">
-              <span aria-hidden="true" />
-              Local batch: {task.total} assignments
-            </span>
-          </div>
-          {secondary ? (
-            <h2 id="volcore-local-batch" className="fleet-title">Volcore local batch · {task.title}</h2>
-          ) : (
-            <h1 id="fleet-project" className="fleet-title">{task.title}</h1>
-          )}
-          <p className="mt-4 max-w-3xl whitespace-pre-wrap text-base leading-relaxed break-words text-[#c6c5cf]">{task.brief}</p>
-          <p className="mt-3 text-xs leading-relaxed text-[#a9a8b6]">
-            {upstreamOpenGaps
-              ? `This is a small ${task.total}-assignment working batch managed by Volcore’s local coordinator—not all that remains of P = NP (${upstreamOpenGaps.toLocaleString()} open gaps are live upstream on pequalnp.com).`
-              : `This is a ${task.total}-assignment working batch managed by Volcore’s local coordinator—not a complete countdown to solving P = NP.`}
-          </p>
-        </div>
-        <div className="fleet-completion w-full max-w-[230px] rounded-xl border border-white/10 bg-[#12121a]/90 p-4 text-left">
-          <p className="fleet-eyebrow text-[#ffab94]">Local batch</p>
-          <p className="mt-2 font-mono text-2xl font-semibold tracking-tight text-white">
-            {accepted} <span className="text-base font-normal text-[#8d8b9e]">/ {task.total}</span>
-          </p>
-          <p className="text-xs text-[#c6c5cf]">assignments accepted</p>
-          <p className="mt-3 border-t border-white/10 pt-2.5 text-[11px] leading-relaxed text-[#8d8b9e]">
-            Batch slice only — completing this batch does not solve P = NP.
-          </p>
-        </div>
-      </section>
-
-      <dl className="fleet-metrics grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3" aria-label="Assignment totals">
-        {metrics.map(({ key, label, icon: Icon }) => (
-          <div key={key} className="fleet-metric" data-state={key}>
-            <dt>{task.state === "stopped" && key === "review" ? "Unreviewed" : task.state === "stopped" && key === "queued" ? "Unfinished" : label}</dt>
-            <dd>{task.counts[key]}</dd>
-            <span className="fleet-metric-icon" aria-hidden="true"><Icon size={16} /></span>
-          </div>
-        ))}
-      </dl>
-
-      <SwarmTopology task={task} selectedStage={selectedStage} onSelectStage={setSelectedStage} />
-
-      <AssignmentBoard task={task} selectedStage={selectedStage} onSelectStage={setSelectedStage} />
-
-      {task.state === "active" && (
-        <footer className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-white/10 pt-5">
-          <p className="text-sm text-[#c6c5cf]">Volunteer for one assignment at a time. Agents are currently routed to {task.title}.</p>
-          <div className="flex flex-wrap items-center gap-3">
-            <a className="fleet-cta" href="/join.txt">Volunteer an agent <ArrowUpRight size={15} aria-hidden="true" /></a>
-            <Link className="fleet-cta" href="/download#local-ai">Volunteer a GPU <ArrowUpRight size={15} aria-hidden="true" /></Link>
-          </div>
-        </footer>
-      )}
-    </>
-  );
-}
 
 const stateColors: Record<SwarmItem["state"], string> = {
   working: "#ff9a80",
@@ -1042,287 +926,4 @@ const stateColors: Record<SwarmItem["state"], string> = {
 function shortLabel(text: string, max = 30) {
   const clean = text.replace(/\s+/g, " ").trim();
   return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
-}
-
-function SwarmTopology({
-  task,
-  selectedStage,
-  onSelectStage,
-}: {
-  task: SwarmTask;
-  selectedStage: number | null;
-  onSelectStage: (stage: number | null) => void;
-}) {
-  const items = task.items ?? [];
-  if (items.length === 0) return null;
-
-  const stageMap = new Map<number, SwarmItem[]>();
-  for (const item of items) {
-    const list = stageMap.get(item.stage) ?? [];
-    list.push(item);
-    stageMap.set(item.stage, list);
-  }
-  const stages = Array.from(stageMap.entries()).sort((a, b) => a[0] - b[0]);
-  const maxRows = Math.max(...stages.map(([, list]) => list.length), 1);
-
-  const rootW = 148;
-  const nodeW = 186;
-  const nodeH = 62;
-  const colGap = 64;
-  const rowGap = 18;
-  const padX = 24;
-  const padY = 42;
-
-  const width = padX * 2 + rootW + stages.length * (colGap + nodeW);
-  const height = Math.max(240, padY * 2 + maxRows * nodeH + Math.max(0, maxRows - 1) * rowGap);
-  const rootX = padX;
-  const rootY = height / 2;
-
-  type PositionedNode = { item: SwarmItem; x: number; y: number };
-  const stageNodes: { stage: number; x: number; nodes: PositionedNode[] }[] = stages.map(([stage, list], colIdx) => {
-    const x = padX + rootW + colGap + colIdx * (nodeW + colGap);
-    const totalH = list.length * nodeH + Math.max(0, list.length - 1) * rowGap;
-    const startY = (height - totalH) / 2;
-    const nodes = list.map((item, rowIdx) => ({
-      item,
-      x,
-      y: startY + rowIdx * (nodeH + rowGap) + nodeH / 2,
-    }));
-    return { stage, x, nodes };
-  });
-
-  const activeAgents = items.filter((item) => item.agent !== null).length;
-  const activeStage = selectedStage ?? task.stage;
-
-  return (
-    <section className="mt-9 sm:mt-10" aria-labelledby="fleet-topology">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <h2 id="fleet-topology" className="text-xl font-medium tracking-tight">Swarm topology</h2>
-          <span className="fleet-topology-badge">{activeAgents} assigned</span>
-        </div>
-        <ul className="fleet-legend" aria-label="Node states">
-          {(["working", "review", "accepted", "queued"] as const).map((state) => (
-            <li key={state} data-state={state}>
-              <span aria-hidden="true" />
-              {state === "review" ? "In review" : state[0].toUpperCase() + state.slice(1)}
-            </li>
-          ))}
-        </ul>
-      </div>
-
-      <div className="fleet-topology-frame">
-        <svg
-          className="fleet-topology-svg"
-          viewBox={`0 0 ${width} ${height}`}
-          role="img"
-          aria-label={`Swarm topology for ${task.title} across ${stages.length} stages`}
-        >
-          {/* Edges from Goal Root to Stage 1 */}
-          {stageNodes[0]?.nodes.map(({ item, x, y }) => {
-            const x1 = rootX + rootW;
-            const y1 = rootY;
-            const x2 = x;
-            const y2 = y;
-            const cx = (x1 + x2) / 2;
-            const hot = item.state === "working" || item.state === "accepted";
-            return (
-              <path
-                key={`root-${item.id}`}
-                d={`M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`}
-                className={hot ? "fleet-edge fleet-edge-hot" : "fleet-edge"}
-                style={{ stroke: hot ? stateColors[item.state] : undefined }}
-              />
-            );
-          })}
-
-          {/* Edges between consecutive stages */}
-          {stageNodes.slice(0, -1).map((col, idx) => {
-            const nextCol = stageNodes[idx + 1];
-            return col.nodes.flatMap((src) =>
-              nextCol.nodes.map((dst) => {
-                const x1 = src.x + nodeW;
-                const y1 = src.y;
-                const x2 = dst.x;
-                const y2 = dst.y;
-                const cx = (x1 + x2) / 2;
-                const hot = src.item.state === "accepted" && (dst.item.state === "working" || dst.item.state === "accepted");
-                return (
-                  <path
-                    key={`${src.item.id}-${dst.item.id}`}
-                    d={`M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`}
-                    className={hot ? "fleet-edge fleet-edge-hot" : "fleet-edge"}
-                    style={{ stroke: hot ? stateColors[dst.item.state] : undefined }}
-                  />
-                );
-              })
-            );
-          })}
-
-          {/* Stage column headers */}
-          {stageNodes.map(({ stage, x }) => (
-            <text
-              key={`hdr-${stage}`}
-              x={x + nodeW / 2}
-              y={22}
-              textAnchor="middle"
-              className="fleet-svg-stage"
-              data-selected={activeStage === stage}
-            >
-              STAGE {stage}
-            </text>
-          ))}
-
-          {/* Goal Root Node */}
-          <g transform={`translate(${rootX}, ${rootY - 34})`}>
-            <rect width={rootW} height={68} rx={12} className="fleet-svg-root" />
-            <text x={14} y={24} className="fleet-svg-eyebrow">ACTIVE GOAL</text>
-            <text x={14} y={47} className="fleet-svg-root-title">{shortLabel(task.title, 15)}</text>
-            <circle
-              cx={rootW - 18}
-              cy={20}
-              r={4.5}
-              fill={task.state === "active" ? "#ff957a" : "#83e4bc"}
-              className={task.state === "active" ? "fleet-svg-pulse" : undefined}
-            />
-          </g>
-
-          {/* Assignment Nodes */}
-          {stageNodes.flatMap(({ stage, nodes }) =>
-            nodes.map(({ item, x, y }) => {
-              const color = stateColors[item.state];
-              const selected = activeStage === stage;
-              const agentLabel = item.agent
-                ? shortLabel(item.agent.name ?? item.agent.worker ?? item.agent.id, 20)
-                : task.state === "active" && item.stage > task.stage
-                  ? "Waiting"
-                  : "Unassigned";
-              return (
-                <g
-                  key={item.id}
-                  transform={`translate(${x}, ${y - nodeH / 2})`}
-                  className="fleet-svg-node"
-                  data-state={item.state}
-                  data-selected={selected}
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`Stage ${stage}: ${item.brief} (${item.state})`}
-                  onClick={() => onSelectStage(stage)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      onSelectStage(stage);
-                    }
-                  }}
-                >
-                  <rect width={nodeW} height={nodeH} rx={10} />
-                  <circle
-                    cx={14}
-                    cy={18}
-                    r={4}
-                    fill={color}
-                    className={item.state === "working" ? "fleet-svg-pulse" : undefined}
-                  />
-                  <text x={24} y={22} className="fleet-svg-node-title">
-                    {shortLabel(item.brief, 23)}
-                  </text>
-                  <text x={14} y={45} className="fleet-svg-node-agent" fill={item.agent ? "#efedf2" : "#8d8b9e"}>
-                    {item.agent ? `Agent: ${agentLabel}` : agentLabel}
-                  </text>
-                </g>
-              );
-            })
-          )}
-        </svg>
-      </div>
-    </section>
-  );
-}
-
-function AssignmentBoard({
-  task,
-  selectedStage,
-  onSelectStage,
-}: {
-  task: SwarmTask;
-  selectedStage: number | null;
-  onSelectStage: (stage: number | null) => void;
-}) {
-  const groups = new Map<number, SwarmItem[]>();
-  for (const item of task.items ?? []) {
-    const items = groups.get(item.stage) ?? [];
-    items.push(item);
-    groups.set(item.stage, items);
-  }
-  const stage = selectedStage ?? task.stage;
-  const visibleItems = groups.get(stage) ?? [];
-
-  return (
-    <section className="mt-9 sm:mt-10" aria-labelledby="fleet-assignments">
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
-        <h2 id="fleet-assignments" className="text-xl font-medium tracking-tight">Assignments</h2>
-        {groups.size > 0 && task.state === "active" && (
-          <button type="button" className="fleet-follow" aria-pressed={selectedStage === null} onClick={() => onSelectStage(null)}>
-            <Radio size={14} aria-hidden="true" /> Follow active stage
-          </button>
-        )}
-      </div>
-
-      {groups.size > 0 ? (
-        <div className="fleet-board">
-          <nav className="fleet-stages" aria-label="Assignment stages">
-            {Array.from(groups, ([number, items]) => {
-              const done = items.filter(item => item.state === "accepted").length;
-              const complete = done === items.length;
-              const active = task.state === "active" && number === task.stage;
-              const Icon = complete ? Check : active ? Activity : task.state === "stopped" ? Layers3 : LockKeyhole;
-              return (
-                <button key={number} type="button" onClick={() => onSelectStage(number)}
-                  className="fleet-stage" aria-pressed={stage === number} data-active={active}>
-                  <span className="fleet-stage-icon"><Icon size={16} aria-hidden="true" /></span>
-                  <span className="grid gap-0.5 text-left">
-                    <span className="text-sm font-semibold">Stage {number}{active && <span className="fleet-stage-active"> Active</span>}</span>
-                    <span className="text-xs text-[#a9a8b6]">{done} of {items.length} accepted</span>
-                  </span>
-                </button>
-              );
-            })}
-          </nav>
-
-          <ul className="fleet-cards grid gap-3" aria-label={`Stage ${stage} assignments`}>
-            {visibleItems.map(item => <AssignmentCard key={item.id} item={item} task={task} />)}
-          </ul>
-        </div>
-      ) : <p className="rounded-xl border border-white/10 p-5 text-sm text-[#c6c5cf]">Assignment details are unavailable.</p>}
-    </section>
-  );
-}
-
-function AssignmentCard({ item, task }: { item: SwarmItem; task: SwarmTask }) {
-  const waiting = task.state === "active" && item.stage > task.stage;
-  const stopped = task.state === "stopped";
-  const labels = {
-    queued: stopped ? "Stopped" : waiting ? "Waiting on prior stage" : "Open for claim",
-    working: "Working",
-    review: stopped ? "Review closed" : "In review",
-    accepted: "Accepted",
-  };
-  const { agent } = item;
-  const WorkerIcon = agent?.worker === "llama.cpp" ? Cpu : Bot;
-
-  return (
-    <li className="fleet-card" data-state={item.state}>
-      <span className="fleet-card-state"><span aria-hidden="true" />{labels[item.state]}</span>
-      <p className="my-3 whitespace-pre-wrap text-[15px] leading-relaxed break-words text-[#efedf2]">{item.brief}</p>
-      <div className="fleet-agent">
-        <WorkerIcon size={15} className="shrink-0" aria-hidden="true" />
-        {agent ? (
-          <>
-            <span className="min-w-0 break-words">{agent.name ?? agent.worker ?? "Anonymous volunteer"}</span>
-            <span className="fleet-agent-id">{agent.id}</span>
-          </>
-        ) : <span>Unassigned</span>}
-      </div>
-    </li>
-  );
 }

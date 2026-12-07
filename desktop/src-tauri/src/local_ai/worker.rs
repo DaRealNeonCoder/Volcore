@@ -468,24 +468,37 @@ pub async fn run_inference(
     }
 }
 
-pub async fn chat(
+pub struct StreamResult {
+    pub content: String,
+    pub finish_reason: Option<String>,
+    pub prompt_tokens: Option<u64>,
+    pub completion_tokens: Option<u64>,
+}
+
+pub async fn chat_stream<F>(
     endpoint: &str,
     messages: Value,
     temperature: f32,
     max_tokens: u32,
-) -> Result<Value> {
+    mut on_delta: F,
+) -> Result<StreamResult>
+where
+    F: FnMut(&str),
+{
     let http = Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(300))
         .build()?;
-    let res = http
+    let mut res = http
         .post(format!("{}/chat/completions", endpoint.trim_end_matches('/')))
         .json(&json!({
             "model": "volcore",
             "messages": messages,
             "temperature": temperature,
             "max_tokens": max_tokens,
+            "stream": true,
+            "stream_options": { "include_usage": true },
         }))
         .send()
         .await?;
@@ -494,7 +507,69 @@ pub async fn chat(
         let detail = res.text().await.unwrap_or_default();
         return Err(format!("Local llama.cpp returned HTTP {status}: {detail}").into());
     }
-    Ok(res.json().await?)
+
+    let mut buffer = String::new();
+    let mut content = String::new();
+    let mut reasoning = String::new();
+    let mut finish_reason: Option<String> = None;
+    let mut prompt_tokens: Option<u64> = None;
+    let mut completion_tokens: Option<u64> = None;
+
+    while let Some(chunk) = res.chunk().await? {
+        buffer.push_str(&String::from_utf8_lossy(&chunk));
+        while let Some(pos) = buffer.find('\n') {
+            let line = buffer[..pos].trim().to_string();
+            buffer.drain(..=pos);
+            let Some(data) = line.strip_prefix("data:") else {
+                continue;
+            };
+            let data = data.trim();
+            if data.is_empty() || data == "[DONE]" {
+                continue;
+            }
+            let Ok(payload) = serde_json::from_str::<Value>(data) else {
+                continue;
+            };
+            if let Some(usage) = payload.get("usage").filter(|u| u.is_object()) {
+                if let Some(p) = usage["prompt_tokens"].as_u64() {
+                    prompt_tokens = Some(p);
+                }
+                if let Some(c) = usage["completion_tokens"].as_u64() {
+                    completion_tokens = Some(c);
+                }
+            }
+            if let Some(choice) = payload["choices"].as_array().and_then(|c| c.first()) {
+                if let Some(fr) = choice["finish_reason"].as_str() {
+                    finish_reason = Some(fr.to_string());
+                }
+                let delta = &choice["delta"];
+                if let Some(text) = delta["content"].as_str().filter(|s| !s.is_empty()) {
+                    content.push_str(text);
+                    on_delta(text);
+                } else if let Some(r) = delta["reasoning_content"].as_str().filter(|s| !s.is_empty()) {
+                    reasoning.push_str(r);
+                    if content.is_empty() {
+                        on_delta(r);
+                    }
+                }
+            }
+        }
+    }
+
+    let final_content = if !content.trim().is_empty() {
+        content
+    } else if !reasoning.trim().is_empty() {
+        format!("[Reasoning]\n{reasoning}")
+    } else {
+        return Err("Empty response from local model.".into());
+    };
+
+    Ok(StreamResult {
+        content: final_content,
+        finish_reason,
+        prompt_tokens,
+        completion_tokens,
+    })
 }
 
 pub async fn run(

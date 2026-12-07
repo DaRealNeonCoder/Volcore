@@ -1,6 +1,7 @@
 import type { AutomationRule } from "./services/automation";
+import type { ShortcutMap } from "./services/shortcuts";
 
-export type Page = "overview" | "local-ai" | "resources" | "jobs" | "earnings" | "activity" | "settings";
+export type Page = "overview" | "local-ai" | "resources" | "jobs" | "earnings" | "settings";
 
 export type SharingState = "not-configured" | "ready" | "working" | "paused";
 export type JobStatus = "running" | "queued" | "completed" | "failed" | "cancelled";
@@ -83,6 +84,8 @@ export interface PersistedPreferences {
   startSharingOnLaunch: boolean;
   /** Schedules. When windows overlap, the first enabled rule in the list that is open wins the GPU. */
   automation: AutomationRule[];
+  /** Configurable keyboard shortcuts for navigation and quick actions. */
+  shortcuts: ShortcutMap;
 }
 
 export interface HardwareFingerprint {

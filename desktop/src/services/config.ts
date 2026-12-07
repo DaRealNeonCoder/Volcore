@@ -1,6 +1,7 @@
 /** The Volcore website that hosts swarm tasks. Local AI sends its work here. */
-export const volcoreSiteUrl: string = import.meta.env.VITE_VOLCORE_SITE_URL ||
-  (import.meta.env.DEV ? "http://localhost:3000" : "https://volcore.vercel.app");
+export const volcoreSiteUrl: string =
+  (import.meta.env.VITE_VOLCORE_SITE_URL as string | undefined)?.trim() ||
+  "https://volcore.vercel.app";
 
 /** The Volcore coordination server for marketplace sharing. */
 export const volcoreServerUrl: string =

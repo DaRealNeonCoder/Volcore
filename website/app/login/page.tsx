@@ -38,7 +38,7 @@ export default function LoginPage() {
         <div className="mt-10 grid h-12 w-12 place-items-center rounded-2xl bg-[var(--volcano)]/15 text-[var(--volcano-bright)]">
           <CircleUserRound size={22} />
         </div>
-        <h1 className="display-font mt-6 text-4xl font-medium text-white">Welcome to Volcore.</h1>
+        <h1 className="display-font mt-6 text-4xl font-medium sm:text-5xl text-white">Welcome to Volcore.</h1>
         <p className="mt-3 text-sm leading-6 text-[#858691]">Sign in to save machines, manage reservations, and access your Volcore workspace.</p>
 
         <button
