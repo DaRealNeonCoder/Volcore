@@ -44,7 +44,8 @@ function tokenize(input: string): Segment[] {
   return segments;
 }
 
-export function MathText({ text, className }: { text: string; className?: string }) {
+export function MathText({ text, className }: { text?: string | null; className?: string }) {
+  if (!text) return null;
   const segments = tokenize(text);
 
   return (
