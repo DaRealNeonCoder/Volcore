@@ -1,0 +1,36 @@
+{
+  "name": "volcore",
+  "version": "0.1.0",
+  "description": "Headless CLI for Volcore — inspect swarm status, read volunteer protocols, and run a local AI GPU worker via npx.",
+  "type": "module",
+  "bin": {
+    "volcore": "./bin/volcore.js"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "start": "node ./bin/volcore.js"
+  },
+  "keywords": [
+    "volcore",
+    "ai",
+    "swarm",
+    "gpu",
+    "llama.cpp",
+    "volunteer-computing",
+    "cli"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ZyBros/Volcore.git",
+    "directory": "cli"
+  }
+}
