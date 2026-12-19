@@ -24,7 +24,11 @@ describe("saladBadge", () => {
   });
 
   it("says off when the backup is switched off", () => {
-    expect(saladBadge(withChanges({ backupOn: false, phase: "off" }))).toBe("Off");
+    expect(saladBadge(withChanges({ backupOn: false, saladRunning: false, phase: "off" }))).toBe("Off");
+  });
+
+  it("shows a running Salad process when the backup is off", () => {
+    expect(saladBadge(withChanges({ backupOn: false, phase: "off" }))).toBe("Running");
   });
 
   it("shows earning, pausing and attention states", () => {

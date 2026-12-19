@@ -157,6 +157,9 @@ test("runtime specs, aliases, and archive safety validation work", () => {
     for (const [platform, arch] of [
       ["win32", "x64"],
       ["linux", "x64"],
+      ["linux", "arm64"],
+      ...(id !== "basalt" ? [["darwin", "arm64"]] : []),
+      ...(id === "llama-cpp" ? [["darwin", "x64"]] : []),
     ]) {
       const spec = getRuntimeSpec(id, platform, arch);
       assert.ok(spec, `missing spec for ${id} ${platform}/${arch}`);

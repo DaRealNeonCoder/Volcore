@@ -15,7 +15,9 @@ fn main() {
     }
 
     // Never ship a release that cannot verify jobs or its sandbox image.
-    if env::var("PROFILE").as_deref() == Ok("release") {
+    if env::var("PROFILE").as_deref() == Ok("release")
+        && env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
+    {
         assert!(
             env::var("VOLCORE_JOB_PUBKEY").map(|k| !k.trim().is_empty()).unwrap_or(false),
             "release builds need VOLCORE_JOB_PUBKEY (run `npm run keygen` in server/)"

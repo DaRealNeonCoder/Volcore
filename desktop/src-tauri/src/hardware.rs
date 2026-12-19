@@ -22,7 +22,8 @@ pub struct HardwareFingerprint {
 
 /// sysinfo has no GPU API; nvidia-smi ships with every NVIDIA driver (and is
 /// what WSL GPU jobs need anyway).
-fn detect_nvidia_gpu() -> Option<(String, f64)> {
+#[cfg(not(target_os = "macos"))]
+fn detect_gpu() -> Option<(String, Option<f64>)> {
     let mut cmd = Command::new("nvidia-smi");
     cmd.args(["--query-gpu=name,memory.total", "--format=csv,noheader,nounits"]);
     #[cfg(windows)]
@@ -37,7 +38,32 @@ fn detect_nvidia_gpu() -> Option<(String, f64)> {
     let text = String::from_utf8_lossy(&out.stdout);
     let line = text.lines().next()?;
     let (name, mem_mib) = line.rsplit_once(',')?;
-    Some((name.trim().to_string(), mem_mib.trim().parse::<f64>().ok()? / 1024.0))
+    Some((name.trim().to_string(), Some(mem_mib.trim().parse::<f64>().ok()? / 1024.0)))
+}
+
+#[cfg(target_os = "macos")]
+fn detect_gpu() -> Option<(String, Option<f64>)> {
+    let out = Command::new("/usr/sbin/system_profiler")
+        .args(["-json", "SPDisplaysDataType"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+    let gpu = report.get("SPDisplaysDataType")?.as_array()?.first()?;
+    let name = gpu.get("sppci_model").or_else(|| gpu.get("_name"))?.as_str()?;
+    // Unified memory has no dedicated VRAM capacity to report here.
+    let vram = gpu.get("spdisplays_vram").and_then(|v| v.as_str()).and_then(|text| {
+        let (value, units) = text.split_once(' ')?;
+        let value = value.parse::<f64>().ok()?;
+        match units {
+            "GB" => Some(value),
+            "MB" => Some(value / 1024.0),
+            _ => None,
+        }
+    });
+    Some((name.into(), vram))
 }
 
 pub fn collect() -> HardwareInfo {
@@ -58,10 +84,7 @@ pub fn collect() -> HardwareInfo {
         .filter(|d| !d.is_removable())
         .map(|d| d.total_space() as f64 / 1024f64.powi(3))
         .sum();
-    let (gpu_name, gpu_memory_gb) = match detect_nvidia_gpu() {
-        Some((name, mem)) => (name, Some(mem)),
-        None => ("No GPU detected".into(), None),
-    };
+    let (gpu_name, gpu_memory_gb) = detect_gpu().unwrap_or_else(|| ("No GPU detected".into(), None));
     let os = match (System::name(), System::os_version()) {
         (Some(n), Some(v)) => format!("{n} {v}"),
         (Some(n), None) => n,

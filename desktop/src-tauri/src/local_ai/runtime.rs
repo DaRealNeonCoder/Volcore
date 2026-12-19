@@ -58,7 +58,7 @@ pub struct Spec {
     pub binary: &'static str,
 }
 
-/// Pinned llama.cpp Vulkan builds matching the tested release documented by Volcore.
+/// Pinned llama.cpp builds matching the tested release documented by Volcore.
 pub fn spec_for(os: &str, arch: &str) -> Option<Spec> {
     match (os, arch) {
         ("windows", "x86_64") => Some(Spec {
@@ -76,6 +76,38 @@ pub fn spec_for(os: &str, arch: &str) -> Option<Spec> {
             bytes: 26_602_783,
             sha256: "0fb4b6640a4761eae9c63f65b22523a3b0b8469230d6fa5c2399d4892db4f326",
             binary: "llama-server.exe",
+        }),
+        ("linux", "x86_64") => Some(Spec {
+            label: "Linux x64 Vulkan · b12655",
+            url: "https://github.com/ggml-org/llama.cpp/releases/download/b12655/llama-b12655-bin-ubuntu-vulkan-x64.tar.gz",
+            file: "llama-b12655-bin-ubuntu-vulkan-x64.tar.gz",
+            bytes: 36_974_258,
+            sha256: "5b495fb0ec0ba5c7cf9e342fb2222b0ccea8a6d3a591c7a7331d4dd53c251c39",
+            binary: "llama-server",
+        }),
+        ("linux", "aarch64") => Some(Spec {
+            label: "Linux ARM64 Vulkan · b12655",
+            url: "https://github.com/ggml-org/llama.cpp/releases/download/b12655/llama-b12655-bin-ubuntu-vulkan-arm64.tar.gz",
+            file: "llama-b12655-bin-ubuntu-vulkan-arm64.tar.gz",
+            bytes: 29_932_564,
+            sha256: "a77db63e16354500e7d9aadb52f0a15d8dac715e5bb4a23d08da3796f5831edd",
+            binary: "llama-server",
+        }),
+        ("macos", "aarch64") => Some(Spec {
+            label: "macOS Apple silicon Metal · b12655",
+            url: "https://github.com/ggml-org/llama.cpp/releases/download/b12655/llama-b12655-bin-macos-arm64.tar.gz",
+            file: "llama-b12655-bin-macos-arm64.tar.gz",
+            bytes: 16_646_909,
+            sha256: "03278e8ea62d83d89c9be49f7058d4dbc8a73948a94b77ef6f489e246cba2ae0",
+            binary: "llama-server",
+        }),
+        ("macos", "x86_64") => Some(Spec {
+            label: "macOS Intel · b12655",
+            url: "https://github.com/ggml-org/llama.cpp/releases/download/b12655/llama-b12655-bin-macos-x64.tar.gz",
+            file: "llama-b12655-bin-macos-x64.tar.gz",
+            bytes: 12_435_866,
+            sha256: "3f89f56ffdddbf7caffdaed62afe64c169304f6398e3b81c61d56c0dc242897d",
+            binary: "llama-server",
         }),
         _ => None,
     }
@@ -151,9 +183,13 @@ pub fn resolve(app: &AppHandle) -> Option<Resolved> {
         }
     }
     let managed = managed_dir(app).ok();
-    let path_dirs: Vec<PathBuf> = env::var_os("PATH")
+    let mut path_dirs: Vec<PathBuf> = env::var_os("PATH")
         .map(|val| env::split_paths(&val).collect())
         .unwrap_or_default();
+    // Finder-launched apps usually do not get the shell's Homebrew PATH.
+    if cfg!(target_os = "macos") {
+        path_dirs.extend([PathBuf::from("/opt/homebrew/bin"), PathBuf::from("/usr/local/bin")]);
+    }
     resolve_from_candidates(&bundled, managed.as_deref(), &path_dirs, binary_name())
 }
 
@@ -210,30 +246,51 @@ pub fn safe_archive_entry(raw: &str) -> bool {
 }
 
 fn validate_tar_listing(tf_stdout: &str, tvf_stdout: &str) -> Result<()> {
-    let mut count = 0usize;
-    for line in tf_stdout.lines() {
-        let entry = line.trim_end_matches('\r');
-        if entry.is_empty() {
-            continue;
-        }
-        if !safe_archive_entry(entry) {
-            return Err("Runtime archive contains an unsafe file path.".into());
-        }
-        count += 1;
-    }
-    if count == 0 {
+    let paths: Vec<_> = tf_stdout.lines().filter(|line| !line.is_empty()).collect();
+    if paths.is_empty() {
         return Err("Runtime archive is empty.".into());
     }
-    for line in tvf_stdout.lines() {
-        let entry = line.trim_end_matches('\r');
-        if entry.is_empty() {
-            continue;
+    let entries: Vec<_> = tvf_stdout.lines().filter(|line| !line.is_empty()).collect();
+    if paths.len() != entries.len() {
+        return Err("Runtime archive listings do not match.".into());
+    }
+    for (path, entry) in paths.into_iter().zip(entries) {
+        if !safe_archive_entry(path) {
+            return Err("Runtime archive contains an unsafe file path.".into());
         }
-        if !(entry.starts_with('-') || entry.starts_with('d')) {
-            return Err("Runtime archive contains unsupported link entries.".into());
+        match entry.as_bytes().first() {
+            Some(b'-' | b'd') => {}
+            // Unix releases use relative symlinks for shared libraries and bundled Python.
+            Some(b'l') if cfg!(unix) => {
+                let target = entry
+                    .rsplit_once(" -> ")
+                    .filter(|(left, _)| left.ends_with(path))
+                    .map(|(_, target)| target)
+                    .ok_or("Runtime archive contains an invalid symlink entry.")?;
+                if !safe_symlink_target(path, target) {
+                    return Err("Runtime archive contains an unsafe symlink target.".into());
+                }
+            }
+            _ => return Err("Runtime archive contains an unsupported entry type.".into()),
         }
     }
     Ok(())
+}
+
+fn safe_symlink_target(link: &str, target: &str) -> bool {
+    if target.is_empty() || target.starts_with('/') || target.contains(['\\', ':', '\0']) {
+        return false;
+    }
+    let mut depth = link.bytes().filter(|&byte| byte == b'/').count();
+    for segment in target.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." if depth == 0 => return false,
+            ".." => depth -= 1,
+            _ => depth += 1,
+        }
+    }
+    true
 }
 
 fn locate_binary_dir(staging: &Path, binary: &str) -> Result<PathBuf> {
@@ -364,12 +421,14 @@ mod tests {
 
     #[test]
     fn spec_pins_have_valid_https_and_sha256() {
-        for (os, arch) in [("windows", "x86_64"), ("windows", "aarch64")] {
-            let spec = spec_for(os, arch).expect("pinned Windows spec");
-            assert!(spec.url.starts_with("https://"));
-            assert!(valid_sha256(spec.sha256));
-            assert!(spec.bytes > 1_000_000);
-            assert_eq!(spec.binary, "llama-server.exe");
+        for os in ["windows", "linux", "macos"] {
+            for arch in ["x86_64", "aarch64"] {
+                let spec = spec_for(os, arch).expect("pinned llama.cpp spec");
+                assert!(spec.url.starts_with("https://"));
+                assert!(valid_sha256(spec.sha256));
+                assert!(spec.bytes > 1_000_000);
+                assert_eq!(spec.binary, if os == "windows" { "llama-server.exe" } else { "llama-server" });
+            }
         }
     }
 
@@ -388,13 +447,21 @@ mod tests {
     }
 
     #[test]
-    fn validate_tar_listing_blocks_symlinks_and_empty_archives() {
+    fn validate_tar_listing_checks_symlinks_and_empty_archives() {
         assert!(validate_tar_listing(
             "llama-server.exe\n",
             "-rwxr-xr-x 0 0 0 1024 Jan 01 00:00 llama-server.exe\n"
         )
         .is_ok());
         assert!(validate_tar_listing("", "").is_err());
+        assert_eq!(
+            validate_tar_listing(
+                "runtime/libllama.so\n",
+                "lrwxrwxrwx 0 0 0 0 Jan 01 00:00 runtime/libllama.so -> libllama.so.1\n",
+            ).is_ok(),
+            cfg!(unix)
+        );
+        assert!(!safe_symlink_target("runtime/libllama.so", "../../outside"));
         assert!(validate_tar_listing(
             "link.dll\n",
             "lrwxrwxrwx 0 0 0 0 Jan 01 00:00 link.dll -> /etc/passwd\n"

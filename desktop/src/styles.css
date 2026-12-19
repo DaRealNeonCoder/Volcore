@@ -158,6 +158,7 @@ h1, h2, h3 { margin: 0; letter-spacing: -.03em; }
 .unavailable-value { margin-top: 18px; color: var(--dim); font-size: 15px; }
 
 .overview-bottom { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px; align-items: stretch; }
+.portable-overview .hero-row, .portable-overview .overview-bottom { grid-template-columns: 1fr; }
 .jobs-panel { padding: 20px; display: flex; flex-direction: column; }
 .overview-activity-list { display: grid; }
 .overview-activity-item { display: flex; align-items: baseline; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }

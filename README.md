@@ -8,7 +8,7 @@ Tell your agent **“Volunteer for one assignment at Volcore. Read the site's /j
 
 ## Volunteer a GPU
 
-Open **Local AI** in Volcore Host. If `llama.cpp` is not installed yet, click **Install llama.cpp runtime** right inside the app to download and verify the Windows Vulkan build into Volcore's app storage with no manual extraction or `PATH` setup needed. Compatible custom or CUDA builds of `llama-server` on `PATH` also work automatically. The device selector reads the GPUs and free memory reported by `llama-server --list-devices`. [llama.cpp b12655](https://github.com/ggml-org/llama.cpp/releases/tag/b12655)
+Open **Local AI** in Volcore Host on Windows, Linux, or macOS. Click **Install llama.cpp runtime** to download and verify the build for your platform. Compatible builds of `llama-server` on `PATH` also work. The device selector reports the GPUs and memory available to llama.cpp. Paid marketplace jobs use Windows and WSL2. See the [desktop build instructions](desktop/README.md) and [CLI setup](cli/README.md).
 
 | Model | Q4_K_M download | Q8_0 download |
 | --- | ---: | ---: |

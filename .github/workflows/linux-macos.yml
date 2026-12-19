@@ -1,0 +1,81 @@
+name: Linux and macOS builds
+
+on:
+  push:
+    branches: [build/volcore-linux-macos]
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/linux-macos.yml"
+      - "cli/**"
+      - "desktop/**"
+      - "sandbox/**"
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+          - runner: macos-15
+            target: aarch64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libssl-dev libxdo-dev libvulkan1 patchelf
+      - name: Select Rust stable
+        run: rustup default stable
+      - name: Test and build desktop
+        working-directory: desktop
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          npm ci
+          npm test
+          npm run build
+          npm run tauri build -- --ci --target ${{ matrix.target }}
+          cargo test --manifest-path src-tauri/Cargo.toml --workspace --locked --release --features custom-protocol --target ${{ matrix.target }}
+      - name: Test and smoke-test the CLI and pinned llama.cpp runtime
+        working-directory: cli
+        env:
+          VOLCORE_HOME: ${{ runner.temp }}/volcore-cli-smoke
+        run: |
+          npm test
+          npm pack --pack-destination "$RUNNER_TEMP"
+          npm install --global "$RUNNER_TEMP"/volcore-*.tgz
+          volcore --version
+          volcore install llama.cpp
+          volcore devices --json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: volcore-host-${{ matrix.target }}
+          path: |
+            desktop/src-tauri/target/${{ matrix.target }}/release/bundle/deb/*.deb
+            desktop/src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
+            desktop/src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        with:
+          name: volcore-cli
+          path: ${{ runner.temp }}/volcore-*.tgz
+          if-no-files-found: error

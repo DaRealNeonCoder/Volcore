@@ -24,7 +24,10 @@ const JOB_PUBKEYS: Option<&str> = option_env!("VOLCORE_JOB_PUBKEY");
 /// SHA-256 of the bundled sandbox image, written by sandbox/build.ps1.
 const SANDBOX_SHA256: Option<&str> = option_env!("VOLCORE_SANDBOX_SHA256");
 const SANDBOX_RESOURCE: &str = "resources/volcore-sandbox.tar";
+const MARKETPLACE_UNAVAILABLE: &str = "Marketplace sharing requires the Windows WSL2 sandbox.";
+#[cfg(windows)]
 const KEYRING_SERVICE: &str = "Volcore Host";
+#[cfg(windows)]
 const KEYRING_USER: &str = "provider-credentials";
 
 fn now_secs() -> u64 {
@@ -59,13 +62,19 @@ struct ProviderCredentials {
     token: String,
 }
 
+#[cfg(windows)]
 fn keyring_entry() -> Result<keyring::Entry, String> {
     keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER).map_err(|e| e.to_string())
 }
 
 fn load_credentials() -> Option<ProviderCredentials> {
-    let secret = keyring_entry().ok()?.get_password().ok()?;
-    serde_json::from_str(&secret).ok()
+    #[cfg(windows)]
+    {
+        let secret = keyring_entry().ok()?.get_password().ok()?;
+        serde_json::from_str(&secret).ok()
+    }
+    #[cfg(not(windows))]
+    None
 }
 
 #[tauri::command]
@@ -74,6 +83,7 @@ fn get_provider_credentials() -> Option<ProviderCredentials> {
 }
 
 #[tauri::command]
+#[cfg(windows)]
 fn save_provider_credentials(provider_id: String, token: String) -> Result<(), String> {
     let valid_id = provider_id.len() <= 64 && provider_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
     let valid_token = (32..=128).contains(&token.len()) && token.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
@@ -85,11 +95,25 @@ fn save_provider_credentials(provider_id: String, token: String) -> Result<(), S
 }
 
 #[tauri::command]
+#[cfg(windows)]
 fn clear_provider_credentials() -> Result<(), String> {
     match keyring_entry()?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(e) => Err(e.to_string()),
     }
+}
+
+#[tauri::command]
+#[cfg(not(windows))]
+fn save_provider_credentials(provider_id: String, token: String) -> Result<(), String> {
+    drop((provider_id, token));
+    Err(MARKETPLACE_UNAVAILABLE.into())
+}
+
+#[tauri::command]
+#[cfg(not(windows))]
+fn clear_provider_credentials() -> Result<(), String> {
+    Ok(())
 }
 
 // --- sandbox -------------------------------------------------------------------
@@ -118,6 +142,11 @@ fn sandbox_report() -> SandboxReport {
         error: None,
         signing_key_configured: JOB_PUBKEYS.is_some(),
     };
+    if !cfg!(windows) {
+        r.error = Some(MARKETPLACE_UNAVAILABLE.into());
+        r.signing_key_configured = false;
+        return r;
+    }
     match wsl::check_wsl() {
         Ok(v) => r.wsl_version = Some(format!("{}.{}.{}", v.0, v.1, v.2)),
         Err(e) => {
@@ -168,6 +197,9 @@ fn sandbox_install_dir(app: &AppHandle) -> Result<PathBuf, String> {
 
 #[tauri::command]
 async fn sandbox_install(app: AppHandle) -> Result<(), String> {
+    if !cfg!(windows) {
+        return Err(MARKETPLACE_UNAVAILABLE.into());
+    }
     let expected = SANDBOX_SHA256.ok_or("This build has no sandbox image. Build it with sandbox/build.ps1.")?;
     let rootfs = app
         .path()
@@ -184,6 +216,9 @@ async fn sandbox_install(app: AppHandle) -> Result<(), String> {
 /// The server is told about tamper events before this can be used to hide them.
 #[tauri::command]
 async fn sandbox_reset(app: AppHandle, jobs: State<'_, JobManager>) -> Result<(), String> {
+    if !cfg!(windows) {
+        return Err(MARKETPLACE_UNAVAILABLE.into());
+    }
     if jobs.running.load(Ordering::SeqCst) {
         return Err("Stop the running job first".into());
     }
@@ -288,9 +323,9 @@ fn set_provider_policy(jobs: State<'_, JobManager>, policy: ProviderPolicy) {
 async fn submit_job_offer(
     app: AppHandle,
     jobs: State<'_, JobManager>,
-    salad_state: State<'_, Arc<SaladManager>>,
     offer: SignedJob,
 ) -> Result<JobRecord, String> {
+    let salad_state = app.try_state::<Arc<SaladManager>>().ok_or(MARKETPLACE_UNAVAILABLE)?;
     let gate = jobs.gate.as_ref().ok_or_else(|| jobs.gate_error.clone().unwrap_or_default())?;
     let creds = load_credentials().ok_or("This machine is not enrolled with Volcore")?;
     let policy = jobs
@@ -497,20 +532,22 @@ pub fn run() {
         .manage(Arc::new(local_ai::Worker::default()))
         .setup(|app| {
             app.manage(Arc::new(metrics::Sampler::new()));
-            let handle = app.handle().clone();
-            let manager = Arc::new(SaladManager::new(
-                Box::new(salad::WindowsHost),
-                salad::Timing::LIVE,
-                Box::new(move |status: &SaladStatus| {
-                    let _ = handle.emit("salad-status", status);
-                }),
-            ));
-            app.manage(manager.clone());
-            // Watchdog: restarts Salad when idle, and keeps it closed during jobs.
-            thread::spawn(move || loop {
-                manager.tick();
-                thread::sleep(salad::WATCH_EVERY);
-            });
+            if cfg!(windows) {
+                let handle = app.handle().clone();
+                let manager = Arc::new(SaladManager::new(
+                    Box::new(salad::WindowsHost),
+                    salad::Timing::LIVE,
+                    Box::new(move |status: &SaladStatus| {
+                        let _ = handle.emit("salad-status", status);
+                    }),
+                ));
+                app.manage(manager.clone());
+                // Watchdog: restarts Salad when idle, and keeps it closed during jobs.
+                std::thread::spawn(move || loop {
+                    manager.tick();
+                    std::thread::sleep(salad::WATCH_EVERY);
+                });
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

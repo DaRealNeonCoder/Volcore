@@ -20,6 +20,10 @@ export function isNativeShell(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
+export function isPortableDesktop(): boolean {
+  return isNativeShell() && !/Windows/i.test(navigator.userAgent);
+}
+
 function mapHardwareInfo(info: TauriHardwareInfo): HardwareSnapshot {
   return {
     cpuName: info.cpu_name,

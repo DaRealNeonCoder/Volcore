@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { AlertTriangle, ArrowDown, ArrowUp, CalendarClock, Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import catalog from "./local-ai-models.json";
+import { isPortableDesktop } from "./services/hardware";
 import {
   actionLabel,
   DAY_NAMES,
@@ -105,7 +106,10 @@ export function AutomationPanel({ rules, activeRuleId, onChange }: AutomationPan
         <ScheduleForm key={editing.rule.id} initial={editing.rule} isNew={editing.isNew} onSave={save} onCancel={() => setEditing(null)} />
       ) : (
         <div className="panel-actions">
-          <button className="outline-button" type="button" onClick={() => setEditing({ rule: newRule(newRuleId()), isNew: true })}>
+          <button className="outline-button" type="button" onClick={() => {
+            const rule = newRule(newRuleId());
+            setEditing({ rule: isPortableDesktop() ? { ...rule, action: "local-ai" } : rule, isNew: true });
+          }}>
             <Plus size={14} /> Add schedule
           </button>
         </div>
@@ -135,7 +139,7 @@ function ScheduleForm({ initial, isNew, onSave, onCancel }: { initial: Automatio
         <label className={rule.action === "local-ai" ? "local-ai-wide" : undefined}>
           What runs
           <select value={rule.action} onChange={(event) => update({ action: event.target.value as AutomationAction })}>
-            <option value="marketplace">Share GPU to the marketplace</option>
+            {!isPortableDesktop() && <option value="marketplace">Share GPU to the marketplace</option>}
             <option value="local-ai">Work on swarm tasks with local AI</option>
           </select>
         </label>
@@ -187,11 +191,11 @@ function ScheduleForm({ initial, isNew, onSave, onCancel }: { initial: Automatio
           <input type="time" value={rule.end} onChange={(event) => update({ end: event.target.value })} />
         </label>
         <label>
-          Only after the PC is idle for (minutes)
+          Only after the computer is idle for (minutes)
           <input type="number" min={0} max={1440} step={1} value={rule.idleMinutes} onChange={(event) => update({ idleMinutes: Number(event.target.value) })} />
         </label>
       </div>
-      <p className="settings-note">An end time before the start time runs past midnight. Use 0 idle minutes to start straight away.</p>
+      <p className="settings-note">An end time before the start time runs past midnight. {isPortableDesktop() && /Linux/i.test(navigator.userAgent) ? "On Linux, use 0 idle minutes so the schedule can start." : "Use 0 idle minutes to start straight away."}</p>
 
       {problem && <p className="warning-note"><AlertTriangle size={15} /> {problem}</p>}
       <div className="panel-actions">

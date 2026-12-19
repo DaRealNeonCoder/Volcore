@@ -41,7 +41,7 @@ import {
 } from "./services/resources";
 import { appVersion, serverConfigError } from "./services/config";
 import { loadPreferences, savePreferences } from "./services/preferences";
-import { detectHardware, reverifyHardware, getHardwareFingerprint, isNativeShell } from "./services/hardware";
+import { detectHardware, reverifyHardware, getHardwareFingerprint, isNativeShell, isPortableDesktop } from "./services/hardware";
 import { evaluateHardware, sharingBlockReason, type HardwareCheck } from "./services/hardwareCheck";
 import {
   payoutInfoFrom,
@@ -197,7 +197,7 @@ function App() {
   };
 
   useEffect(() => {
-    if (!isNativeShell()) return;
+    if (!isNativeShell() || isPortableDesktop()) return;
     detectHardware().then(setRealHardware).catch(console.error);
   }, []);
 
@@ -235,6 +235,7 @@ function App() {
   }, []);
 
   useEffect(() => {
+    if (isPortableDesktop()) return undefined;
     let disposed = false;
     let unlisten: (() => void) | undefined;
     let previous: SaladStatus | null = null;
@@ -328,7 +329,7 @@ function App() {
         setScheduleRuleId(scheduleRef.current.ruleId);
         if (!launchChecked.current) {
           launchChecked.current = true;
-          if (preferences?.startSharingOnLaunch && !scheduleRef.current.owned && !winningRule(inputs.rules, new Date(), null)) {
+          if (!isPortableDesktop() && preferences?.startSharingOnLaunch && !scheduleRef.current.owned && !winningRule(inputs.rules, new Date(), null)) {
             inputs.launch();
           }
         }
@@ -508,6 +509,9 @@ function App() {
 
     if (next === "working") {
       try {
+        if (isPortableDesktop()) {
+          throw new Error("Marketplace sharing requires the Windows WSL2 sandbox.");
+        }
         if (!isNativeShell()) {
           throw new Error("Marketplace sharing requires the Volcore Host desktop app.");
         }
@@ -592,7 +596,7 @@ function App() {
 
   // What the schedule timer uses. Refreshed on every render, so the timer never acts on stale values.
   scheduleInputs.current = {
-    rules: preferences.automation,
+    rules: isPortableDesktop() ? preferences.automation.filter((rule) => rule.action === "local-ai") : preferences.automation,
     launch: () => {
       if (sharingRef.current !== "working") void setSharingState("working", "Sharing started when the app opened", preferences.resources, "launch");
     },
@@ -634,7 +638,7 @@ function App() {
       void stopLocalAiAndWait();
       return;
     }
-    if (matchesShortcut(event, shortcuts.toggleSharing)) {
+    if (!isPortableDesktop() && matchesShortcut(event, shortcuts.toggleSharing)) {
       event.preventDefault();
       if (preferences.sharingState === "working") {
         void setSharingState("paused", "Sharing paused via shortcut");
@@ -692,9 +696,9 @@ function App() {
               salad={salad}
             />
           )}
-          {page === "resources" && <Resources resources={preferences.resources} hardware={hardware} metrics={metrics} onSave={saveResources} />}
-          {page === "jobs" && <Jobs jobs={jobs} onSelectJob={setSelectedJob} />}
-          {page === "earnings" && (
+          {!isPortableDesktop() && page === "resources" && <Resources resources={preferences.resources} hardware={hardware} metrics={metrics} onSave={saveResources} />}
+          {!isPortableDesktop() && page === "jobs" && <Jobs jobs={jobs} onSelectJob={setSelectedJob} />}
+          {!isPortableDesktop() && page === "earnings" && (
             <Earnings
               resources={preferences.resources}
               earnings={earnings}
@@ -765,7 +769,7 @@ function Sidebar({
     <aside className="sidebar">
       <div className="brand"><span className="brand-mark">V/</span><span>Volcore Host</span></div>
       <nav className="side-nav" aria-label="Main navigation">
-        {navItems.map(({ id, label, icon: Icon }) => (
+        {navItems.filter(({ id }) => !isPortableDesktop() || id === "overview" || id === "local-ai" || id === "settings").map(({ id, label, icon: Icon }) => (
           <button
             key={id}
             className={`nav-item ${page === id ? "active" : ""}`}
@@ -819,7 +823,9 @@ function Onboarding({ preferences, onComplete }: { preferences: PersistedPrefere
   const [scanError, setScanError] = useState<string | null>(null);
   const [detectedHardware, setDetectedHardware] = useState<HardwareSnapshot | null>(null);
   const [detectingHardware, setDetectingHardware] = useState(false);
-  const steps = ["Welcome", "Hardware", "Limits", "Account", "Ready"];
+  const portable = isPortableDesktop();
+  const steps = portable ? ["Welcome", "Hardware", "Ready"] : ["Welcome", "Hardware", "Limits", "Account", "Ready"];
+  const finalStep = steps.length - 1;
   const native = isNativeShell();
 
   useEffect(() => {
@@ -850,7 +856,7 @@ function Onboarding({ preferences, onComplete }: { preferences: PersistedPrefere
     return () => window.clearInterval(timer);
   }, [step]);
 
-  const next = () => setStep((value) => Math.min(4, value + 1));
+  const next = () => setStep((value) => Math.min(finalStep, value + 1));
 
   const handleComplete = async () => {
     setCapturingFingerprint(true);
@@ -894,7 +900,7 @@ function Onboarding({ preferences, onComplete }: { preferences: PersistedPrefere
           <div className="wizard-content">
             <div className="wizard-icon"><Laptop size={26} /></div>
             <h1>Put your spare hardware to work.</h1>
-            <p className="wizard-copy">Share unused CPU, GPU, and memory with the Volcore marketplace, or volunteer your GPU in Local AI. Nothing is shared before you start.</p>
+            <p className="wizard-copy">{isPortableDesktop() ? "Run AI models privately on this machine or volunteer GPU time to the Volcore swarm." : "Share unused CPU, GPU, and memory with the Volcore marketplace, or volunteer your GPU in Local AI. Nothing is shared before you start."}</p>
             <button className="primary-button full" onClick={next}>Begin setup</button>
           </div>
         )}
@@ -915,7 +921,7 @@ function Onboarding({ preferences, onComplete }: { preferences: PersistedPrefere
           </div>
         )}
 
-        {step === 2 && (
+        {!portable && step === 2 && (
           <div className="wizard-content">
             <div className="wizard-icon"><SlidersHorizontal size={26} /></div>
             <h1>Choose a safe starting point.</h1>
@@ -929,7 +935,7 @@ function Onboarding({ preferences, onComplete }: { preferences: PersistedPrefere
           </div>
         )}
 
-        {step === 3 && (
+        {!portable && step === 3 && (
           <div className="wizard-content">
             <div className="wizard-icon"><ShieldCheck size={26} /></div>
             <h1>Connect when you're ready.</h1>
@@ -947,16 +953,16 @@ function Onboarding({ preferences, onComplete }: { preferences: PersistedPrefere
           </div>
         )}
 
-        {step === 4 && (
+        {step === finalStep && (
           <div className="wizard-content">
             <div className="wizard-icon ready"><Check size={26} /></div>
             <h1>Your host is ready.</h1>
-            <p className="wizard-copy">Start sharing whenever you like from the Overview page, or open Local AI for personal inference and swarm volunteering.</p>
-            <div className="ready-summary">
+            <p className="wizard-copy">{portable ? "Open Local AI to choose a model for personal inference or swarm volunteering." : "Start sharing whenever you like from the Overview page, or open Local AI for personal inference and swarm volunteering."}</p>
+            {!portable && <div className="ready-summary">
               <SummaryRow label="CPU limit" value={`${resources.cpuLimit}%`} />
               <SummaryRow label="RAM for Volcore" value={`${clampedRam} GB`} />
               <SummaryRow label="GPU sharing" value={resources.gpuEnabled ? "On" : "Off"} />
-            </div>
+            </div>}
             {enrollError && <p className="warning-note"><AlertTriangle size={15} /> {enrollError}</p>}
             <button className="primary-button full" onClick={handleComplete} disabled={capturingFingerprint}>
               {capturingFingerprint ? <><RefreshCw size={16} className="spin" /> Saving hardware profile…</> : "Open dashboard"}
@@ -1028,7 +1034,7 @@ function Overview({
           ? "Sharing is paused"
           : state === "working"
             ? (serverConnected ? "Sharing is on" : "Connecting to Volcore…")
-            : "Ready to share";
+            : isPortableDesktop() ? "Ready for Local AI" : "Ready to share";
   const blurb = localAiActive
     ? "Local AI is currently using your GPU. Open Local AI to chat, switch between personal inference and swarm volunteering, or stop it."
     : quarantined
@@ -1039,11 +1045,13 @@ function Overview({
           ? "New jobs are blocked until you resume."
           : state === "working"
             ? (serverConnected ? "Your spare capacity is accepting jobs from the network." : "Reconnecting to the Volcore coordination server…")
-            : "Start sharing to earn on the marketplace, or open Local AI for personal inference and swarm volunteering.";
+            : isPortableDesktop()
+              ? "Run models privately or volunteer GPU time to the Volcore swarm."
+              : "Start sharing to earn on the marketplace, or open Local AI for personal inference and swarm volunteering.";
   const panelTone = localAiActive ? "local-ai" : guardPauseReason ? "paused" : state;
 
   return (
-    <div className="overview-page">
+    <div className={isPortableDesktop() ? "overview-page portable-overview" : "overview-page"}>
       <PageHeader title="Overview" />
 
       <div className="hero-row">
@@ -1053,7 +1061,7 @@ function Overview({
               <h2>{headline}</h2>
               <p>{blurb}</p>
             </div>
-            {localAiActive
+            {localAiActive || isPortableDesktop()
               ? <button className="primary-button" onClick={() => onNavigate("local-ai")}><Sparkles size={15} /> Open Local AI</button>
               : <StateButton state={state} onStateChange={onStateChange} />}
           </div>
@@ -1071,7 +1079,7 @@ function Overview({
           <p className="status-hardware">{hardware.cpuName} <span>/</span> {hardware.gpuName}</p>
         </section>
 
-        <section className="earnings-highlight">
+        {!isPortableDesktop() && <section className="earnings-highlight">
           <span className="card-label">Earned today</span>
           <strong className="card-value">{formatCurrency(earnings.today)}</strong>
           <MiniChart values={earnings.chart} />
@@ -1079,7 +1087,7 @@ function Overview({
             <span>This week <strong>{formatCurrency(earnings.week)}</strong></span>
             <button className="text-button" onClick={() => onNavigate("earnings")}>Details</button>
           </div>
-        </section>
+        </section>}
       </div>
 
       <div className="section-heading">
@@ -1094,7 +1102,7 @@ function Overview({
       </div>
 
       <div className="overview-bottom">
-        <section className="panel jobs-panel">
+        {!isPortableDesktop() && <section className="panel jobs-panel">
           <div className="section-heading compact">
             <h2>Active jobs</h2>
             <button className="text-button" onClick={() => onNavigate("jobs")}>All jobs</button>
@@ -1102,7 +1110,7 @@ function Overview({
           {runningJobs.length === 0
             ? <EmptyState icon={<Check size={19} />} title="No active jobs" text={state === "working" ? "Waiting for the next workload." : state === "paused" ? "Resume sharing to accept new workloads." : "Start sharing to accept the next workload."} />
             : <div className="job-list">{runningJobs.map((job) => <JobRow key={job.id} job={job} onClick={() => onSelectJob(job)} />)}</div>}
-        </section>
+        </section>}
 
         <section className="panel jobs-panel">
           <div className="section-heading compact">
@@ -1512,7 +1520,7 @@ function Settings({
       <PageHeader title="Settings" action={<SaveAction dirty={dirty} onSave={() => onSave(draft)} label="Save settings" />} />
 
       <div className="settings-sections">
-        <div className="settings-group">
+        {!isPortableDesktop() && <div className="settings-group">
           <h2 className="settings-group-title">General & Safety</h2>
           <div className="card-grid equal-grid">
             <section className="panel settings-panel">
@@ -1531,7 +1539,7 @@ function Settings({
               <p className="info-line">New jobs stop at the limit and resume 5°C below it.</p>
             </section>
           </div>
-        </div>
+        </div>}
 
         <div className="settings-group">
           <h2 className="settings-group-title">Shortcuts & Automation</h2>
@@ -1541,13 +1549,13 @@ function Settings({
           </div>
         </div>
 
-        <div className="settings-group">
+        {!isPortableDesktop() && <div className="settings-group">
           <h2 className="settings-group-title">Execution & Backup</h2>
           <div className="card-grid equal-grid">
             <SandboxPanel />
             <SaladPanel status={salad} enabled={preferences.saladBackup} onToggle={onSaladToggle} />
           </div>
-        </div>
+        </div>}
 
         <div className="settings-group">
           <h2 className="settings-group-title">System & Account</h2>
@@ -1566,6 +1574,13 @@ function Settings({
               </div>
             </section>
 
+            {isPortableDesktop() ? <section className="panel settings-panel">
+              <PanelTitle icon={<Power size={16} />} title="General" />
+              <p className="settings-note">Paid marketplace jobs and Salad backup require Windows.</p>
+              <div className="panel-actions">
+                <button className="outline-button" type="button" onClick={onResetSetup}>Re-run setup wizard</button>
+              </div>
+            </section> : <>
             <section className="panel settings-panel">
               <PanelTitle icon={<Wifi size={16} />} title="Connection" detail={quarantined ? "Quarantined" : serverConnected ? "Online" : "Offline"} />
               {quarantined && <p className="warning-note"><AlertTriangle size={15} /> This machine is quarantined by Volcore due to a sandbox integrity or tamper event. Reset the sandbox and contact support to clear quarantine.</p>}
@@ -1575,6 +1590,7 @@ function Settings({
 
             <LinkPanel serverConnected={serverConnected} />
             <InvitePanel serverConnected={serverConnected} />
+            </>}
           </div>
         </div>
       </div>
@@ -1620,9 +1636,9 @@ function ShortcutsPanel({ shortcuts, onChange }: { shortcuts: ShortcutMap; onCha
   return (
     <section className="panel settings-panel">
       <PanelTitle icon={<Keyboard size={16} />} title="Keyboard shortcuts" detail="Click to rebind" />
-      <p className="settings-note">Launch local inference, start volunteering on the swarm, or toggle sharing with one keystroke. Click a binding and press a new key combination (Backspace clears, Esc cancels).</p>
+      <p className="settings-note">Click a binding and press a new key combination. Backspace clears the binding and Esc cancels.</p>
       <div className="shortcut-list">
-        {SHORTCUT_LABELS.map(({ action, label, description }) => (
+        {SHORTCUT_LABELS.filter(({ action }) => !isPortableDesktop() || action !== "toggleSharing").map(({ action, label, description }) => (
           <div className="shortcut-row" key={action}>
             <span>
               <strong>{label}</strong>

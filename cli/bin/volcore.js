@@ -6,7 +6,7 @@ import { parseArgs } from "node:util";
 import { DEFAULT_SITE_URL, SwarmClient } from "../src/swarm.js";
 import { listDevices } from "../src/devices.js";
 import { runWorker } from "../src/worker.js";
-import { BACKEND_IDS, installRuntime, listRuntimes } from "../src/runtime.js";
+import { installRuntime, listRuntimes } from "../src/runtime.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "../package.json"), "utf8"));
@@ -22,7 +22,7 @@ Commands:
   join                   Print the /join.txt volunteer protocol for agents
   models                 List the pinned standard GGUF model catalog
   runtimes               List supported inference runtimes (llama.cpp, strata, basalt) and install status
-  install <runtime>      Download & verify a runtime: llama.cpp, strata, basalt, or all
+  install <runtime>      Download & verify a runtime, or install all available for this platform
   devices                List GPUs detected by llama-server --list-devices
   work                   Run a headless Local AI worker for the active swarm task
 
@@ -142,7 +142,11 @@ async function cmdInstall(targets, { homeDir, force, skipEngineUpdate }) {
   const expanded = [];
   for (const t of targets) {
     if (t.toLowerCase() === "all") {
-      expanded.push(...BACKEND_IDS);
+      const available = listRuntimes({ homeDir }).filter((runtime) => runtime.canInstall);
+      if (!available.length) {
+        throw new Error(`No pinned runtimes are available for ${process.platform}/${process.arch}.`);
+      }
+      expanded.push(...available.map((runtime) => runtime.id));
     } else {
       expanded.push(t);
     }

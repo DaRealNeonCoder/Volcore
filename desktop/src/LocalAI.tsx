@@ -549,7 +549,7 @@ export function LocalAI({
       <header className="page-header">
         <div>
           <h1>Local AI</h1>
-          <p>Run a model on your GPU for private chat and OpenAI-compatible inference, or switch directly to volunteering for the {siteHost} swarm.</p>
+          <p>Run a model for private chat and OpenAI-compatible inference, or volunteer GPU time to the {siteHost} swarm.</p>
         </div>
       </header>
 
@@ -563,7 +563,7 @@ export function LocalAI({
               <p>
                 <strong>llama.cpp runtime not installed.</strong>{" "}
                 {runtime.canInstall
-                  ? `Install the tested GPU runtime (${runtime.downloadLabel ?? "Vulkan"}, ${gb(runtime.downloadBytes ?? 0)}) inside Volcore Host.`
+                  ? `Install the pinned runtime (${runtime.downloadLabel ?? "llama.cpp"}, ${gb(runtime.downloadBytes ?? 0)}) inside Volcore Host.`
                   : "Install a GPU build of llama.cpp and add llama-server to PATH."}
               </p>
               <div className="local-ai-actions">
@@ -585,7 +585,7 @@ export function LocalAI({
               <div className="local-ai-actions">
                 {runtime.canInstall && (
                   <button type="button" className="secondary-button" disabled={locked} onClick={() => void installRuntime()}>
-                    {runtime.source === "appManaged" ? "Reinstall runtime" : "Install Vulkan runtime"}
+                    {runtime.source === "appManaged" ? "Reinstall runtime" : "Install managed runtime"}
                   </button>
                 )}
                 <a href={runtimeUrl} target="_blank" rel="noreferrer">Download llama.cpp ↗</a>

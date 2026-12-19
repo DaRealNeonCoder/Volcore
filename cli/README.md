@@ -4,6 +4,8 @@ Headless CLI for [Volcore](https://volcore.vercel.app) — inspect swarm status,
 
 ## Quick start
 
+The CLI runs on Linux, macOS, and Windows with Node.js 20 or newer. To install from this checkout, run `npm install -g ./cli` from the repository root. To install a build artifact, pass the downloaded `.tgz` file to `npm install -g`.
+
 ```bash
 npx volcore status
 npx volcore join
@@ -16,11 +18,21 @@ npx volcore devices
 
 Volcore CLI can download, SHA-256 verify, and manage inference runtimes under `~/.volcore/runtimes/` (override with `--dir <path>` or `$VOLCORE_HOME`):
 
+| Platform | Managed runtimes |
+| --- | --- |
+| Ubuntu 24.04 or compatible Linux, x64 / ARM64 | llama.cpp (Vulkan), Strata, Basalt |
+| macOS 13.3+ Apple silicon | llama.cpp (Metal), Strata |
+| macOS 13.3+ Intel | llama.cpp (CPU) |
+| Windows x64 | llama.cpp (Vulkan), Strata, Basalt |
+| Windows ARM64 | llama.cpp (Vulkan), Basalt |
+
+On Linux install the system Vulkan loader (`libvulkan1` on Ubuntu) and your GPU's Vulkan driver. The Strata and Basalt builds also require compatible hardware and drivers. `volcore runtimes` shows which pinned packages are available, and `volcore install all` installs the packages available on your platform.
+
 ```bash
 # Check what is installed
 npx volcore runtimes
 
-# Install a runtime (or all three)
+# Install a runtime (or all available runtimes)
 npx volcore install llama.cpp
 npx volcore install strata      # also runs `strata update` to install the GPU engine
 npx volcore install basalt

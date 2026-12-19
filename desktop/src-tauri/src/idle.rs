@@ -122,7 +122,18 @@ pub fn is_fullscreen_app() -> bool {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub fn seconds_since_input() -> Option<u64> {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGEventSourceSecondsSinceLastEventType(state_id: i32, event_type: u32) -> f64;
+    }
+    // Combined session state (0), any input event (u32::MAX).
+    let seconds = unsafe { CGEventSourceSecondsSinceLastEventType(0, u32::MAX) };
+    (seconds.is_finite() && seconds >= 0.0).then_some(seconds as u64)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn seconds_since_input() -> Option<u64> {
     None
 }
