@@ -9,7 +9,7 @@ import { VolcoreIcon } from "@/components/volcore-icon";
 const navItems = [
   ["Marketplace", "/marketplace"],
   ["Agent fleet", "/swarm"],
-  ["ASIC", "/asic"],
+  ["NeonSilicon", "/asic"],
   ["OpenMed", "/openmed"],
   ["API Reference", "/developers"],
   ["Download", "/download"],
