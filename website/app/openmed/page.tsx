@@ -90,7 +90,17 @@ export default function OpenMedPage() {
             </p>
             <h1 className="text-5xl font-extrabold leading-[0.95] tracking-[-0.045em] text-white sm:text-6xl lg:text-7xl">
               Medical AI on{" "}
-              <mark className="rounded-[0.06em] bg-[var(--volcano)] px-1.5 text-[#0c0d12]">OpenMed</mark>.
+              <mark
+                className="text-[#0c0d12]"
+                style={{
+                  background: "linear-gradient(var(--volcano), var(--volcano)) no-repeat 0 55% / 100% 82%",
+                  padding: "0 0.1em",
+                  margin: "0 -0.02em",
+                  borderRadius: "0.06em",
+                }}
+              >
+                OpenMed
+              </mark>.
             </h1>
             <p className="mt-6 max-w-xl text-base leading-7 text-[#92939f] sm:text-lg">
               Native <strong className="font-semibold text-white">NeonML</strong> medical AI methods inside a focused research workbench—complete with a services catalog, async GPU job orchestration, and live telemetry.
