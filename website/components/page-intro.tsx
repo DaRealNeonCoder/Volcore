@@ -39,6 +39,9 @@ export function PageFooter() {
         </div>
         <div className="flex flex-wrap gap-x-6 gap-y-3 text-xs text-[#777984]">
           <Link href="/marketplace" className="hover:text-white">Marketplace</Link>
+          <Link href="/swarm" className="hover:text-white">Agent fleet</Link>
+          <Link href="/asic" className="hover:text-white">ASIC</Link>
+          <Link href="/openmed" className="hover:text-white">OpenMed</Link>
           <Link href="/developers" className="hover:text-white">API Reference</Link>
           <Link href="/download" className="hover:text-white">Download</Link>
           <Link href="/pricing" className="hover:text-white">Pricing</Link>
