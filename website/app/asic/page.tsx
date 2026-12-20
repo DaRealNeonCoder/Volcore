@@ -122,12 +122,11 @@ export default function AsicPage() {
             <h1 className="text-5xl font-extrabold leading-[0.95] tracking-[-0.045em] text-white sm:text-6xl lg:text-7xl">
               From-scratch silicon for{" "}
               <mark
-                className="text-[#0c0d12]"
+                className="text-white"
                 style={{
-                  background: "linear-gradient(var(--volcano), var(--volcano)) no-repeat 0 55% / 100% 82%",
-                  padding: "0 0.1em",
-                  margin: "0 -0.02em",
-                  borderRadius: "0.06em",
+                  background: "linear-gradient(rgba(232, 93, 58, 0.45), rgba(232, 93, 58, 0.45)) no-repeat 0 86% / 100% 26%",
+                  padding: "0 0.06em",
+                  borderRadius: "0.04em",
                 }}
               >
                 gpt-oss-20b
