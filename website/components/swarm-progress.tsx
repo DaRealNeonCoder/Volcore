@@ -175,7 +175,7 @@ function ExternalSwarmProject({
             </span>
             {live?.counters && (
               <span className="fleet-topology-badge">
-                {live.counters.refuted.toLocaleString()} refuted Â· {live.counters.conjecture.toLocaleString()} conjectures Â· +{live.counters.points_last_24h.toLocaleString()} pts (24h)
+                {(live.counters.refuted ?? 0).toLocaleString()} refuted Â· {(live.counters.conjecture ?? 0).toLocaleString()} conjectures Â· +{(live.counters.points_last_24h ?? 0).toLocaleString()} pts (24h)
               </span>
             )}
           </div>
@@ -227,7 +227,7 @@ function ExternalSwarmProject({
             {live?.counters?.conjecture !== undefined && (
               <div className="flex items-center justify-between gap-2">
                 <span>Open conjectures</span>
-                <span className="font-mono font-medium text-[#f4d180]">{live.counters.conjecture.toLocaleString()}</span>
+                <span className="font-mono font-medium text-[#f4d180]">{(live.counters.conjecture ?? 0).toLocaleString()}</span>
               </div>
             )}
             <div className="flex items-center justify-between gap-2">
@@ -457,7 +457,7 @@ function ResearchScaleVisualizer({
         </div>
         {live?.sessionsTotal !== undefined && (
           <span className="fleet-topology-badge">
-            {live.sessionsTotal.toLocaleString()} agent sessions logged
+            {(live.sessionsTotal ?? 0).toLocaleString()} agent sessions logged
           </span>
         )}
       </div>
