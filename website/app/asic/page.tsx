@@ -121,16 +121,17 @@ export default function AsicPage() {
             </p>
             <h1 className="text-5xl font-extrabold leading-[0.95] tracking-[-0.045em] text-white sm:text-6xl lg:text-7xl">
               From-scratch silicon for{" "}
-              <mark
+              <span
                 className="text-white"
                 style={{
+                  color: "#f3f4f7",
                   background: "linear-gradient(rgba(232, 93, 58, 0.45), rgba(232, 93, 58, 0.45)) no-repeat 0 86% / 100% 26%",
                   padding: "0 0.06em",
                   borderRadius: "0.04em",
                 }}
               >
                 gpt-oss-20b
-              </mark>.
+              </span>.
             </h1>
             <p className="mt-6 max-w-xl text-base leading-7 text-[#92939f] sm:text-lg">
               <strong className="font-semibold text-white">NeonSilicon</strong> is a SystemVerilog accelerator for MXFP4 mixture-of-experts inference—verified bit-exact against golden models and taken from RTL to GDS with open-source tools only.
